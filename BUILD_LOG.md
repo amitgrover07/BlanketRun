@@ -300,3 +300,9 @@ Running record of what has been built, verified, and deferred. One entry per tas
 - CDK `forecast-service.ts`: ForecastTable + nightly scheduler (15:30 UTC) → forecast Lambda. Not deployed.
 - Verified: `python -m pytest` → 7 passed; `tsc --noEmit` exit 0.
 - Deferred: live Open-Meteo fetch; model training/persistence; IMD cold-wave flag; ForecastUpdated → admin board.
+
+## Slice H — Notifications (2026-12-17)
+- Python `services/notification/`: `routing.py` (event→live channel: volunteer vs org board), `throttle.py` (G7 ≤3 push/volunteer/night). Pure, unit-tested.
+- CDK `notification-service.ts`: NotifTable + Notification Lambda + EventBridge rule on user-facing detail-types. AppSync Events API construct absent in CDK 2.173.2 → wire via CfnApi/upgrade at deploy (noted). Not deployed.
+- Verified: `python -m pytest` → 4 passed; `tsc --noEmit` exit 0.
+- Deferred: AppSync Events API + SigV4 publish; Web Push/VAPID; live channel auth (onSubscribe).
