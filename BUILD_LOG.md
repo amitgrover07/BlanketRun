@@ -158,3 +158,17 @@ Running record of what has been built, verified, and deferred. One entry per tas
 
 ### 2026-12-17 — Task 4: CDK InventoryTable (not deployed)
 - `amplify/stacks/inventory-service.ts`: InventoryTable PK/SK + GSI1 (orgId#cityId/createdAt), streams, TTL, PITR, prod deletion protection. `tsc --noEmit` exit 0.
+
+### 2026-12-17 — Task 5: full E2E + close-out
+
+## Slice C — DONE (2026-12-17)
+
+**Outcome:** real bundles flow into the claim engine as org-scoped, idempotent, version-ordered `ALLOC#` projections. Claims no longer hand-seed bundles — the full path is Inventory + Needs -> projection -> claim.
+
+**Verification:** `cd services && ./mvnw test` → **38 tests, 13 classes, 0 failures.**
+- E2E `BundleNeedToClaimE2ETest`: createBundle → ALLOC; postNeeds → PLEDGE; claim → CLAIMED, remaining 25→15; only VOL hand-seeded.
+- ALLOC projection idempotent + version-guarded; VOID skips an already-CLAIMED bundle.
+
+**Files:** `services/inventory/**` (InventoryKeys, BundleLine, CreateBundleCommand, AdjustBundleCommand, InventoryService + test); `RunsProjector` bundle overload + `RunsProjectorBundleTest`; `BundleNeedToClaimE2ETest`; `common-java/.../BundleEventPayload.java`; `amplify/stacks/inventory-service.ts`; spec + plan.
+
+**Still deferred:** real Streams→EventBridge→Lambda wiring; VOL org-scoping (Org slice) — last open security item; `STOCK#` counter via stream handler (getStock computed by query); claimed-bundle void→claimer alert; API/Cognito; geo/GSI3 "available near me".
