@@ -1,0 +1,84 @@
+package org.blanketrun.needs;
+import org.blanketrun.common.ApiError;
+import org.blanketrun.common.NeedEventPayload;
+import org.blanketrun.common.Ulid;
+import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
+import software.amazon.awssdk.services.dynamodb.model.*;
+import java.time.Instant;
+import java.util.*;
+import static org.blanketrun.common.Av.*;
+
+public class NeedsService {
+  private final DynamoDbClient ddb;
+  private final String table;
+
+  public NeedsService(DynamoDbClient ddb, String table) { this.ddb = ddb; this.table = table; }
+
+  public List<NeedEventPayload> postNeeds(PostNeedsCommand cmd) {
+    String requestId = "req_" + Ulid.next();
+    String now = Instant.now().toString();
+    var events = new ArrayList<NeedEventPayload>();
+    for (NeedLine line : cmd.lines()) {
+      String needId = "need_" + Ulid.next();
+      ddb.putItem(PutItemRequest.builder().tableName(table).item(Map.ofEntries(
+          Map.entry("PK", s("SHELTER#" + cmd.shelterId())), Map.entry("SK", s("NEED#" + needId)),
+          Map.entry("requestId", s(requestId)),
+          Map.entry("orgId", s(cmd.orgId())), Map.entry("cityId", s(cmd.cityId())),
+          Map.entry("shelterId", s(cmd.shelterId())),
+          Map.entry("itemType", s(line.itemType())), Map.entry("size", s(line.size())),
+          Map.entry("requested", n(line.requested())), Map.entry("received", n(0)),
+          Map.entry("urgency", s(line.urgency())), Map.entry("status", s("OPEN")),
+          Map.entry("version", n(1)), Map.entry("createdAt", s(now)), Map.entry("updatedAt", s(now)),
+          Map.entry("source", s("FORM")))).build());
+      events.add(new NeedEventPayload(NeedEventPayload.POSTED, needId, cmd.shelterId(), cmd.orgId(),
+          line.itemType(), line.requested(), 0));
+    }
+    return events;
+  }
+
+  public List<NeedEventPayload> updateNeed(UpdateNeedCommand cmd) {
+    var updated = applyVersioned(cmd.shelterId(), cmd.needId(), cmd.expectedVersion(),
+        "SET requested = :r, updatedAt = :t, version = version + :one",
+        Map.of(":r", n(cmd.requested()), ":t", s(Instant.now().toString()), ":one", n(1)), Map.of());
+    return List.of(new NeedEventPayload(NeedEventPayload.CHANGED, cmd.needId(),
+        cmd.shelterId(), updated.get("orgId").s(), updated.get("itemType").s(), cmd.requested(), 0));
+  }
+
+  public List<NeedEventPayload> cancelNeed(String shelterId, String needId, int expectedVersion) {
+    var updated = applyVersioned(shelterId, needId, expectedVersion,
+        "SET #s = :c, updatedAt = :t, version = version + :one",
+        Map.of(":c", s("CANCELLED"), ":t", s(Instant.now().toString()), ":one", n(1)),
+        Map.of("#s", "status"));
+    return List.of(new NeedEventPayload(NeedEventPayload.CANCELLED, needId,
+        shelterId, updated.get("orgId").s(), updated.get("itemType").s(), 0, 0));
+  }
+
+  public List<NeedEventPayload> confirmReceipt(String shelterId, String needId, int qty) {
+    var res = ddb.updateItem(UpdateItemRequest.builder().tableName(table)
+        .key(NeedsKeys.need(shelterId, needId))
+        .updateExpression("SET received = received + :q, updatedAt = :t")
+        .conditionExpression("attribute_exists(PK)")
+        .expressionAttributeValues(Map.of(":q", n(qty), ":t", s(Instant.now().toString())))
+        .returnValues(ReturnValue.ALL_NEW).build()).attributes();
+    return List.of(new NeedEventPayload(NeedEventPayload.RECEIVED, needId,
+        shelterId, res.get("orgId").s(), res.get("itemType").s(), 0, qty));
+  }
+
+  /** Optimistic-locked update; 409 STALE_NEED on version mismatch. Returns the new item image. */
+  private Map<String, AttributeValue> applyVersioned(String shelterId, String needId, int expectedVersion,
+      String setExpr, Map<String, AttributeValue> values, Map<String, String> names) {
+    var vals = new HashMap<>(values);
+    vals.put(":v", n(expectedVersion));
+    try {
+      return ddb.updateItem(UpdateItemRequest.builder().tableName(table)
+          .key(NeedsKeys.need(shelterId, needId))
+          .updateExpression(setExpr)
+          .conditionExpression("version = :v")
+          .expressionAttributeValues(vals)
+          .expressionAttributeNames(names.isEmpty() ? null : names)
+          .returnValues(ReturnValue.ALL_NEW).build()).attributes();
+    } catch (ConditionalCheckFailedException e) {
+      throw new ApiError(409, "STALE_NEED", "Need was modified; reload and retry");
+    }
+  }
+}

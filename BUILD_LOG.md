@@ -103,3 +103,7 @@ Running record of what has been built, verified, and deferred. One entry per tas
 
 ### 2026-12-17 — Task 2: NeedEventPayload
 - Added shared `NeedEventPayload` record (type/needId/shelterId/orgId/itemType/requested/receivedDelta) + type constants. Installed common-java (main + test-jar) to local repo.
+
+### 2026-12-17 — Task 3: Needs service
+- New `needs` module: `NeedsKeys`, `NeedLine`/`PostNeedsCommand`/`UpdateNeedCommand`, `NeedsService` (postNeeds multi-line→needs w/ shared requestId; updateNeed + optimistic lock→409 STALE_NEED; cancelNeed; confirmReceipt). Each mutation returns typed `NeedEventPayload`s. NeedsTable items carry orgId/cityId (arch §5.2).
+- Verified: NeedsServiceTest 5/5 green.
