@@ -17,11 +17,11 @@ A redirect option produced by `reevaluate(...)`:
 ```json
 { "run_id": "r1", "new_need_id": "n2", "qty": 15, "explanation": "BLANKET x15: 0% of need unmet, 6 km away." }
 ```
-maps directly onto the Java write:
+maps onto the Java write (the authenticated principal is supplied by the caller/API layer, never the option):
 ```
-RedirectService.redirect(runId = run_id, newNeedId = new_need_id, qtyMin = qty)
+RedirectService.redirect(actorId, actorOrgId, runId = run_id, newNeedId = new_need_id, qtyMin = qty)
 ```
-(`services/runs/.../RedirectService.java`). Ranking is advisory/stateless (Python); the re-pledge is a strong-consistency DynamoDB transaction (Java).
+(`services/runs/.../RedirectService.java`). Only the run's own volunteer (within its org) may redirect it; the write is conditioned on the run's state/needId/version. Ranking is advisory/stateless (Python); the re-pledge is a strong-consistency DynamoDB transaction (Java). Partial/split redirect is not yet supported (full run qty only).
 
 ## Deferred wiring
 - On `NeedChanged`/`NeedCancelled` decrease: query RunsTable **GSI2** (`NEED#<id>`) for in-flight runs, build `affected_runs` with `over_by`, and open `Candidate`s from AVAILABLE allocs × OPEN pledges, then emit `RedirectSuggested`.

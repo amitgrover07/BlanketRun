@@ -21,10 +21,11 @@ class RedirectServiceTest {
       "qtyTotal", n(10), "version", n(1)))).build());
     pledge("n1", 10, 15);   // already pledged 10, remaining 15
     pledge("n2", 0, 30);
-    db.client().putItem(PutItemRequest.builder().tableName(table).item(new HashMap<>(Map.of(
-      "PK", s("RUN#r1"), "SK", s("META"), "state", s("PICKED_UP"), "bundleId", s("b1"),
-      "needId", s("n1"), "volunteerId", s("u1"), "orgId", s("org1"), "qty", n(10),
-      "GSI2PK", s("NEED#n1"), "GSI2SK", s("PICKED_UP")))).build());
+    db.client().putItem(PutItemRequest.builder().tableName(table).item(Map.ofEntries(
+      Map.entry("PK", s("RUN#r1")), Map.entry("SK", s("META")), Map.entry("state", s("PICKED_UP")),
+      Map.entry("bundleId", s("b1")), Map.entry("needId", s("n1")), Map.entry("volunteerId", s("u1")),
+      Map.entry("orgId", s("org1")), Map.entry("qty", n(10)), Map.entry("version", n(1)),
+      Map.entry("GSI2PK", s("NEED#n1")), Map.entry("GSI2SK", s("PICKED_UP")))).build());
   }
   void pledge(String id, int pledged, int remaining) { pledge(id, pledged, remaining, "org1", "OPEN"); }
   void pledge(String id, int pledged, int remaining, String org, String status) {
@@ -37,8 +38,10 @@ class RedirectServiceTest {
     return db.client().getItem(GetItemRequest.builder().tableName(table).key(k).consistentRead(true).build()).item();
   }
 
+  RedirectService svc() { return new RedirectService(db.client(), table); }
+
   @Test void redirectMovesPledgeToNewNeed() {
-    new RedirectService(db.client(), table).redirect("r1", "n2", 0);
+    svc().redirect("u1", "org1", "r1", "n2", 0);
     assertEquals("0", get(RunsKeys.pledge("n1")).get("pledged").n());
     assertEquals("25", get(RunsKeys.pledge("n1")).get("remaining").n());   // 15 + 10 restored
     assertEquals("10", get(RunsKeys.pledge("n2")).get("pledged").n());
@@ -46,18 +49,36 @@ class RedirectServiceTest {
     var run = get(RunsKeys.run("r1"));
     assertEquals("n2", run.get("needId").s());
     assertEquals("REDIRECTED", run.get("state").s());
+    assertEquals("2", run.get("version").n());                              // version bumped
+  }
+
+  @Test void nonOwnerIsForbidden() {
+    var ex = assertThrows(ApiError.class, () -> svc().redirect("u2", "org1", "r1", "n2", 0));  // not the run's volunteer
+    assertEquals(403, ex.status);
+    assertEquals("n1", get(RunsKeys.run("r1")).get("needId").s());          // unchanged
+    assertEquals("0", get(RunsKeys.pledge("n2")).get("pledged").n());       // no pledge moved
+  }
+
+  @Test void wrongActorOrgIsForbidden() {
+    var ex = assertThrows(ApiError.class, () -> svc().redirect("u1", "org2", "r1", "n2", 0));
+    assertEquals(403, ex.status);
+  }
+
+  @Test void partialRedirectRejected() {
+    var ex = assertThrows(ApiError.class, () -> svc().redirect("u1", "org1", "r1", "n2", 4));  // run carries 10
+    assertEquals(400, ex.status);
   }
 
   @Test void crossOrgTargetIs409() {
     pledge("n3", 0, 30, "org2", "OPEN");
-    var ex = assertThrows(ApiError.class, () -> new RedirectService(db.client(), table).redirect("r1", "n3", 0));
+    var ex = assertThrows(ApiError.class, () -> svc().redirect("u1", "org1", "r1", "n3", 0));
     assertEquals(409, ex.status);
     assertEquals("n1", get(RunsKeys.run("r1")).get("needId").s());   // unchanged
   }
 
   @Test void targetWithoutRoomIs409() {
     pledge("n4", 0, 5, "org1", "OPEN");   // only 5 remaining, run carries 10
-    var ex = assertThrows(ApiError.class, () -> new RedirectService(db.client(), table).redirect("r1", "n4", 0));
+    var ex = assertThrows(ApiError.class, () -> svc().redirect("u1", "org1", "r1", "n4", 0));
     assertEquals(409, ex.status);
   }
 }

@@ -244,3 +244,9 @@ Running record of what has been built, verified, and deferred. One entry per tas
 **Cross-lane contract:** `reevaluate(...)` option `{run_id,new_need_id,qty}` → Java `RedirectService.redirect(runId,newNeedId,qtyMin)`. Documented in `services/matching/README.md`.
 
 **Deferred:** on-NeedChanged auto-trigger + GSI2 run-finder + `RedirectSuggested` event; real Bedrock explanation; distance sourcing from Org geo (point/shelter projections); notifications; API; Parameter Store weights.
+
+### 2026-12-17 — Security follow-up: RedirectService (automated review, HIGH+MEDIUM)
+- Findings: unconditioned RUN write (TOCTOU/fail-open), partial-qty over-commitment, missing ownership/authorization.
+- Fixed: redirect now takes `(actorId, actorOrgId, …)` and rejects anyone but the run's own volunteer in its org (403); RUN write conditioned on `state = :read AND needId = :old AND volunteerId = :actor AND version = :ver` with version bump; old-need release guarded by `pledged >= :q`; partial redirect rejected (400, split deferred) so sum(pledged)/run.qty stay consistent.
+- Verified: RedirectServiceTest 6/6 (ownership 403, wrong-org 403, partial 400, move/cross-org/no-room).
+- Deferred: coordinator-role override; split/partial redirect with run.qty update.
