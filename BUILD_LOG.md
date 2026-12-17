@@ -155,3 +155,6 @@ Running record of what has been built, verified, and deferred. One entry per tas
 ### 2026-12-17 — Task 3: RunsProjector ALLOC overload
 - `RunsProjector.apply(BundleEventPayload)`: CREATED→ALLOC AVAILABLE {orgId,pointId,qtyTotal,bundleVersion}, idempotent; VOIDED→VOID only when AVAILABLE (claimed/in-flight bundle left alone); ADJUSTED→qtyTotal when AVAILABLE. All non-create writes guarded by `#status=AVAILABLE AND bundleVersion < :v` → idempotent/ordered.
 - Verified: RunsProjectorBundleTest 5/5 (incl. idempotent re-deliver, stale no-op, void no-op when CLAIMED).
+
+### 2026-12-17 — Task 4: CDK InventoryTable (not deployed)
+- `amplify/stacks/inventory-service.ts`: InventoryTable PK/SK + GSI1 (orgId#cityId/createdAt), streams, TTL, PITR, prod deletion protection. `tsc --noEmit` exit 0.
