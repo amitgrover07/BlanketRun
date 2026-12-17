@@ -60,3 +60,32 @@ Running record of what has been built, verified, and deferred. One entry per tas
 - CDK version note: pinned `aws-cdk-lib 2.173.2`; this version uses `pointInTimeRecovery: true` (boolean), not the newer `pointInTimeRecoverySpecification` object the docs show. Behaviour identical.
 - Verified: `npm install` + `npx tsc --noEmit` → exit 0. NOT deployed (no AWS account/CLI this session).
 - Deferred: actual CDK deploy, Lambda wiring, API Gateway, Cognito, stream publisher, other services.
+
+---
+
+## Slice A — DONE (2026-12-17)
+
+**Outcome:** the product's hard problem is built and proven locally — a bundle can be claimed exactly once under concurrency, with conditional pledge, per-volunteer limit, org isolation, and lease expiry. No AWS, no Docker required.
+
+**Verification:** `cd services && ./mvnw test` → **13 tests, 8 classes, 0 failures.**
+- Headline: `ClaimConcurrencyTest` — 50 parallel claims → success=1, BUNDLE_TAKEN=49, other=0; ALLOC=CLAIMED, pledged=10, remaining=15.
+- `ExpireServiceTest` — lease expiry releases bundle + restores pledge; re-expire is a no-op.
+- Tenant isolation — `crossOrgClaimIsForbidden` → 403.
+- `amplify && npx tsc --noEmit` → exit 0 (CDK table defs type-check).
+
+**Files created:**
+- `services/pom.xml`, `services/mvnw*`, `services/.mvn/wrapper/*` (jar-based wrapper, no global Maven)
+- `services/common-java/`: `Av`, `Ulid`, `PickupCode` (+ constant-time `matches`), `ApiError` (+ tests)
+- `services/runs/`: `RunsKeys`, `ConflictMapper`, `ClaimCommand`/`ClaimResult`, `LeaseScheduler`/`NoopLeaseScheduler`, `ClaimService`, `ExpireService` (+ `LocalDynamo` harness + 5 test classes)
+- `amplify/stacks/runs-service.ts` (RunsTable + IdempotencyTable, not deployed) + `package.json`/`tsconfig.json`
+- `docs/superpowers/specs/2026-12-17-runs-claims-core-design.md`, `docs/superpowers/plans/2026-12-17-runs-claims-core.md`
+
+**Deferred (future slices), with reason:**
+- Real AWS deploy — no AWS account/CLI in this session; needs console steps (impl-guide §1).
+- EventBridge Scheduler real impl + nightly reconciliation sweeper — `NoopLeaseScheduler` used; expiry state math fully tested.
+- API Gateway + Cognito + Lambda handler wrappers — slice A is service-layer only.
+- Stream publisher / EventBridge / AppSync / Notification — event + real-time slices.
+- AI services (intake, matching, forecast) — Python slices.
+- PWA frontend + offline outbox — frontend slice.
+- PLEDGE `orgId` for cross-org pledge guard — arrives with the Needs projection slice.
+- Pickup-validation endpoint with per-run attempt lockout — pickup slice (see security follow-up).
