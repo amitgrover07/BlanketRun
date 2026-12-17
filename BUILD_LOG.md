@@ -222,3 +222,7 @@ Running record of what has been built, verified, and deferred. One entry per tas
 ### 2026-12-17 — Task 1: Python scorer
 - New Python lane `services/matching/` (pytest, stdlib only). `scorer.py`: `Weights`, `Candidate`, `score()` — deterministic formula per PRD §16.1 AI-2.
 - Verified: `python -m pytest` → 6 passed.
+
+### 2026-12-17 — Tasks 2+3: matching + explain (python)
+- `explain.py` template; `matching.py` `rank`/`best_alternative`/`reevaluate`.
+- Verified: `python -m pytest` → 12 passed (scorer 6, explain 1, matching 5).
