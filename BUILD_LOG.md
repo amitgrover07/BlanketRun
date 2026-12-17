@@ -43,3 +43,8 @@ Running record of what has been built, verified, and deferred. One entry per tas
 - RESULT: success=1, BUNDLE_TAKEN=49, other=0; ALLOC=CLAIMED, pledged=10, remaining=15. Single-winner guarantee proven at the DynamoDB conditional-transaction level.
 - Full suite `./mvnw test`: 11 tests, 7 classes, all green.
 - Deferred: nothing new.
+
+### 2026-12-17 — Task 7: ExpireService (lease expiry)
+- Built `ExpireService.expire(runId)`: conditional transaction RUN CLAIMED→EXPIRED, ALLOC→AVAILABLE (cond runId match), PLEDGE pledged-=q/remaining+=q, VOL activeClaims-=1. Returns false (no-op) if run absent/not CLAIMED or condition fails.
+- Verified: ExpireServiceTest 1/1 green (release restores bundle AVAILABLE, remaining 25, activeClaims 0, run EXPIRED; second expire no-op).
+- Deferred: EventBridge Scheduler trigger that *calls* this (real impl) — state math fully tested here.
