@@ -100,3 +100,6 @@ Running record of what has been built, verified, and deferred. One entry per tas
 ### 2026-12-17 — Task 1: shared DynamoDB-Local harness
 - Moved `LocalDynamo` to `common-java` (test sources) and publish it via a `test-jar`; `createRunsTable`→`createTable` (generic PK/SK). `runs` now depends on the common-java test-jar. Native-lib copy + surefire sqlite path added to common-java.
 - Verified: `./mvnw test` → 13 tests green through the shared harness.
+
+### 2026-12-17 — Task 2: NeedEventPayload
+- Added shared `NeedEventPayload` record (type/needId/shelterId/orgId/itemType/requested/receivedDelta) + type constants. Installed common-java (main + test-jar) to local repo.
