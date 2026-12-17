@@ -172,3 +172,8 @@ Running record of what has been built, verified, and deferred. One entry per tas
 **Files:** `services/inventory/**` (InventoryKeys, BundleLine, CreateBundleCommand, AdjustBundleCommand, InventoryService + test); `RunsProjector` bundle overload + `RunsProjectorBundleTest`; `BundleNeedToClaimE2ETest`; `common-java/.../BundleEventPayload.java`; `amplify/stacks/inventory-service.ts`; spec + plan.
 
 **Still deferred:** real Streams→EventBridge→Lambda wiring; VOL org-scoping (Org slice) — last open security item; `STOCK#` counter via stream handler (getStock computed by query); claimed-bundle void→claimer alert; API/Cognito; geo/GSI3 "available near me".
+
+## Slice D — Org service + VOL projection
+
+### 2026-12-17 — Task 1: UserEventPayload
+- Added shared `UserEventPayload` (type/userId/orgId/maxClaims/version). Reinstalled common-java.
