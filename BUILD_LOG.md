@@ -142,3 +142,8 @@ Running record of what has been built, verified, and deferred. One entry per tas
 **Security closed this slice:** PLEDGE org-scoping (403 cross-org need); projection idempotency/ordering via needVersion guard.
 
 **Still deferred:** real Streams→EventBridge→Lambda wiring (projector called in-process); VOL org-scoping (needs Org service VOL projection) — add `orgId=:org` to the VOL leg then; mid-route re-evaluation of in-flight runs on NeedChanged (matching/redirect slice); Inventory/ALLOC projection; API/Cognito; open-needs query endpoint.
+
+## Slice C — Inventory service + ALLOC projection
+
+### 2026-12-17 — Task 1: BundleEventPayload
+- Added shared `BundleEventPayload` (type/bundleId/orgId/pointId/qtyTotal/version). Reinstalled common-java.
