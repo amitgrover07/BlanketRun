@@ -46,6 +46,18 @@ class OrgServiceTest {
     assertEquals("Lajpat RWA", item.get("name").s());
   }
 
+  @Test void duplicateWritesAreRejected() {
+    svc.approveUser(new ApproveUserCommand("u1", "org1", "VOLUNTEER", 2));
+    var ex = assertThrows(org.blanketrun.common.ApiError.class,
+        () -> svc.approveUser(new ApproveUserCommand("u1", "org2", "VOLUNTEER", 9)));  // hijack attempt
+    assertEquals(409, ex.status);
+    assertEquals("org1", get(OrgKeys.user("u1")).get("orgId").s());   // original org preserved
+
+    svc.registerPoint(new RegisterPointCommand("p1", "org1", "A", "LN"));
+    assertEquals(409, assertThrows(org.blanketrun.common.ApiError.class,
+        () -> svc.registerPoint(new RegisterPointCommand("p1", "org2", "B", "XX"))).status);
+  }
+
   @Test void registerShelterPersists() {
     String id = svc.registerShelter(new RegisterShelterCommand("s1", "org1", "Kashmere Gate", "MEN"));
     assertEquals("s1", id);

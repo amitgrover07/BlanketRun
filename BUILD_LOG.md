@@ -193,3 +193,8 @@ Running record of what has been built, verified, and deferred. One entry per tas
 
 ### 2026-12-17 — Task 5: CDK OrgTable (not deployed)
 - `amplify/stacks/org-service.ts`: OrgTable PK/SK + GSI1, streams, TTL, PITR, prod deletion protection. `tsc --noEmit` exit 0. Four service tables now defined in CDK (Runs, Needs, Inventory, Org).
+
+### 2026-12-17 — Security follow-up: OrgService create-only writes (automated review, 2× HIGH)
+- Findings: blind PutItems let a second call overwrite a USER#/POINT#/SHELTER# item → cross-tenant hijack; approveUser hard-coded version=1.
+- Fix: all three writes are now create-only (`attribute_not_exists(PK)` → ApiError 409), so an existing registry/user entry cannot be silently overwritten by another org. Test `duplicateWritesAreRejected` confirms original org preserved.
+- Deferred (explicit): re-approval / re-registration as a distinct UPDATE op — must read-check current orgId, bump version, and the projector must apply maxClaims on higher userVersion. Create-only closes the hijack vector in the meantime.
