@@ -24,9 +24,10 @@ class ClaimServiceTest {
       "PK", s("ALLOC#"+id), "SK", s("META"), "status", s("AVAILABLE"),
       "orgId", s(org), "qtyTotal", n(qty), "version", n(1)))).build());
   }
-  void seedPledge(String id, int requested) {
+  void seedPledge(String id, int requested) { seedPledge(id, requested, "org1"); }
+  void seedPledge(String id, int requested, String org) {
     db.client().putItem(PutItemRequest.builder().tableName(table).item(new HashMap<>(Map.of(
-      "PK", s("PLEDGE#"+id), "SK", s("META"), "status", s("OPEN"),
+      "PK", s("PLEDGE#"+id), "SK", s("META"), "status", s("OPEN"), "orgId", s(org),
       "requested", n(requested), "pledged", n(0), "received", n(0),
       "remaining", n(requested), "version", n(1)))).build());
   }
@@ -59,6 +60,16 @@ class ClaimServiceTest {
         () -> svc.claim(new ClaimCommand("b1", "n1", "u1", "org2", 0)));   // bundle is org1
     assertEquals(403, ex.status);
     assertEquals("AVAILABLE", get(RunsKeys.alloc("b1")).get("status").s());  // untouched
+  }
+
+  @Test void crossOrgNeedClaimForbidden() {
+    seedPledge("n2", 25, "org2");                 // need belongs to org2
+    var svc = new ClaimService(db.client(), table, 60, new NoopLeaseScheduler());
+    var ex = assertThrows(org.blanketrun.common.ApiError.class,
+        () -> svc.claim(new ClaimCommand("b1", "n2", "u1", "org1", 0)));   // bundle org1, caller org1
+    assertEquals(403, ex.status);
+    assertEquals("AVAILABLE", get(RunsKeys.alloc("b1")).get("status").s());
+    assertEquals("25", get(RunsKeys.pledge("n2")).get("remaining").n());   // untouched
   }
 
   @Test void missingBundleIs404() {

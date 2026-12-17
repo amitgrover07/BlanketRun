@@ -27,6 +27,13 @@ public class ClaimService {
     // orgId persisted on the RUN is the authoritative bundle org, not the client-supplied value.
     String bundleOrg = alloc.get("orgId").s();
     if (!bundleOrg.equals(cmd.orgId())) throw new ApiError(403, "FORBIDDEN", "Different organisation");
+
+    // Tenant isolation on the need too: the caller's org must own the pledge (need).
+    var pledge = ddb.getItem(GetItemRequest.builder().tableName(table)
+        .key(RunsKeys.pledge(cmd.needId())).consistentRead(true).build()).item();
+    if (pledge != null && !pledge.isEmpty() && !cmd.orgId().equals(pledge.get("orgId").s()))
+      throw new ApiError(403, "FORBIDDEN", "Different organisation");
+
     int bundleQty = Integer.parseInt(alloc.get("qtyTotal").n());
     int want = cmd.qtyMin() > 0 ? cmd.qtyMin() : bundleQty;
     int pledgeQty = Math.max(1, Math.min(bundleQty, want));
@@ -47,9 +54,9 @@ public class ClaimService {
       TransactWriteItem.builder().update(Update.builder().tableName(table)
         .key(RunsKeys.pledge(cmd.needId()))
         .updateExpression("SET pledged = pledged + :q, remaining = remaining - :q, #v = #v + :one")
-        .conditionExpression("#s = :open AND remaining >= :q")
+        .conditionExpression("#s = :open AND remaining >= :q AND orgId = :org")
         .expressionAttributeNames(Map.of("#s", "status", "#v", "version"))
-        .expressionAttributeValues(Map.of(":q", n(pledgeQty), ":open", s("OPEN"), ":one", n(1)))
+        .expressionAttributeValues(Map.of(":q", n(pledgeQty), ":open", s("OPEN"), ":one", n(1), ":org", s(cmd.orgId())))
         .build()).build(),
       TransactWriteItem.builder().update(Update.builder().tableName(table)
         .key(RunsKeys.vol(cmd.volunteerId()))

@@ -111,3 +111,9 @@ Running record of what has been built, verified, and deferred. One entry per tas
 ### 2026-12-17 — Task 4: RunsProjector
 - `RunsProjector.apply(NeedEventPayload)` maintains PLEDGE# in RunsTable: POSTED→create (remaining=requested, orgId, OPEN, idempotent via attribute_not_exists); CHANGED→recompute remaining; RECEIVED→received+=d/remaining-=d; CANCELLED→status. In-process now; Streams→EventBridge wiring deferred.
 - Verified: RunsProjectorTest 5/5 green (incl. idempotent re-post).
+
+### 2026-12-17 — Task 5: org-scope the pledge leg (closes PLEDGE half of HIGH finding)
+- ClaimService now reads PLEDGE# and rejects cross-org need (403), plus `orgId = :org` on the pledge condition (defense-in-depth). PLEDGE now carries orgId (from the projector), so this is enforceable.
+- Updated PLEDGE seeds in Claim/Expire/Concurrency tests with orgId; added `crossOrgNeedClaimForbidden`.
+- Verified: `./mvnw test` → 24 tests green.
+- Still deferred: VOL org-scoping (needs the Org service VOL projection).

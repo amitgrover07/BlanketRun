@@ -21,7 +21,7 @@ class ClaimConcurrencyTest {
       "PK", s("ALLOC#b-race"), "SK", s("META"), "status", s("AVAILABLE"),
       "orgId", s("org1"), "qtyTotal", n(10), "version", n(1)))).build());
     db.client().putItem(PutItemRequest.builder().tableName(table).item(new HashMap<>(Map.of(
-      "PK", s("PLEDGE#n-race"), "SK", s("META"), "status", s("OPEN"),
+      "PK", s("PLEDGE#n-race"), "SK", s("META"), "status", s("OPEN"), "orgId", s("org1"),
       "requested", n(25), "pledged", n(0), "received", n(0), "remaining", n(25), "version", n(1)))).build());
     int n = 50;
     for (int i = 0; i < n; i++) {
