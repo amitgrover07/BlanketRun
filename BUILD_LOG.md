@@ -323,3 +323,9 @@ Running record of what has been built, verified, and deferred. One entry per tas
 ### 2026-12-17 — Security follow-up: ai-intake guardrails (automated review, HIGH+3 MEDIUM)
 - Fixed: empty-evidence now fails CLOSED (drop); grounding uses full-evidence containment (min len 3) not a 12-char prefix; quantity has an absolute ceiling (ABS_MAX_QTY=1000) applied even when headcount is unknown, plus qty>=1; PII strip broadened to separated phone digits and now masks emails too.
 - Verified: ai-intake pytest 8 passed (added empty-evidence, absolute-cap, separated-phone/email tests).
+
+## Slice K — PWA frontend (2026-12-17)
+- React + Vite + TS PWA in `web/`: offline command `Outbox` (Dexie/IndexedDB) with idempotency keys, device-time-ordered replay, server-as-truth (ADR-006); `api.ts` (token + Idempotency-Key fetch); minimal volunteer UI (ranked runs, claim, offline-tolerant delivery confirm); vite-plugin-pwa (service worker + manifest + offline shell).
+- Verified: `npx vitest run` → 5 passed (enqueue, ordered replay, applied/rejected, offline retention, double-flush idempotency). `npm run build` → PWA built, JS 78.8 KB gzip (< 300 KB NFR §18).
+- Runs locally: `cd web && npm run dev` (mock sync; swap `makeApi()` for the deployed API).
+- Deferred: Cognito/Amplify auth wiring, live API integration, AppSync live channel subscription, Background Sync API, real icons, full flows (pickup/redirect screens).
