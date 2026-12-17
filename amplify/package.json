@@ -1,0 +1,10 @@
+{
+  "name": "blanketrun-infra",
+  "private": true,
+  "version": "1.0.0",
+  "devDependencies": {
+    "aws-cdk-lib": "2.173.2",
+    "constructs": "10.4.2",
+    "typescript": "5.7.2"
+  }
+}

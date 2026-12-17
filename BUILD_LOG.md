@@ -48,3 +48,15 @@ Running record of what has been built, verified, and deferred. One entry per tas
 - Built `ExpireService.expire(runId)`: conditional transaction RUN CLAIMED→EXPIRED, ALLOC→AVAILABLE (cond runId match), PLEDGE pledged-=q/remaining+=q, VOL activeClaims-=1. Returns false (no-op) if run absent/not CLAIMED or condition fails.
 - Verified: ExpireServiceTest 1/1 green (release restores bundle AVAILABLE, remaining 25, activeClaims 0, run EXPIRED; second expire no-op).
 - Deferred: EventBridge Scheduler trigger that *calls* this (real impl) — state math fully tested here.
+
+### 2026-12-17 — Security follow-up: ClaimService (automated review)
+- #1 HIGH tenant spoofing (stored client orgId): FIXED. Caller org must equal the bundle's authoritative org (else ApiError 403); RUN now persists the bundle's org, not the client value. Restores architecture §11 / impl-guide §7.2 intent. Test `crossOrgClaimIsForbidden` added (403, bundle untouched).
+- #2 MEDIUM cross-need pledge: mostly BY DESIGN — a run is volunteer+bundle+chosen open need (PRD §14.1); bundles are not pre-bound to a need. Residual cross-ORG pledge risk closes when PLEDGE projection carries orgId (projection slice); org-scoping the bundle (#1) is the enforced control now. Deferred with rationale.
+- #3 MEDIUM fail-open lease / Noop in prod: already a documented deferral. Production plan: real EventBridge Scheduler + nightly reconciliation sweeper (ADR-005, architecture §6.5) that expires overdue `leaseExpiresAt`, and RUN items will set numeric TTL `expireAt`. Not exploitable in slice A (no prod wiring, no API). TODO (deploy slice): guard that a real scheduler is configured; sweeper job.
+- Verified: ClaimServiceTest 3/3 green.
+
+### 2026-12-17 — Task 8: CDK table definitions (not deployed)
+- `amplify/stacks/runs-service.ts`: `buildRunsTable` (PK/SK, GSI1/2/3, streams NEW_AND_OLD_IMAGES, TTL expireAt, PITR, prod deletion protection) + `buildIdempotencyTable` (id PK, TTL expiration). Matches architecture §5.3.
+- CDK version note: pinned `aws-cdk-lib 2.173.2`; this version uses `pointInTimeRecovery: true` (boolean), not the newer `pointInTimeRecoverySpecification` object the docs show. Behaviour identical.
+- Verified: `npm install` + `npx tsc --noEmit` → exit 0. NOT deployed (no AWS account/CLI this session).
+- Deferred: actual CDK deploy, Lambda wiring, API Gateway, Cognito, stream publisher, other services.
