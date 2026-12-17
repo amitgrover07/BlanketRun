@@ -2,12 +2,15 @@ package org.blanketrun.runs;
 import org.blanketrun.common.NeedEventPayload;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.*;
+import java.util.HashMap;
 import java.util.Map;
 import static org.blanketrun.common.Av.*;
 
 /**
  * Maintains PLEDGE# projections in RunsTable from Needs domain events.
- * In production these arrive via DynamoDB Streams -> EventBridge -> Lambda; here apply() is called directly.
+ * In production these arrive via DynamoDB Streams -> EventBridge -> Lambda (at-least-once, ordered per item).
+ * Each PLEDGE stores `needVersion`; non-create updates apply only when the event's version is newer,
+ * so redelivered or out-of-order events are idempotent no-ops (architecture §8).
  */
 public class RunsProjector {
   private final DynamoDbClient ddb;
@@ -32,7 +35,8 @@ public class RunsProjector {
           Map.entry("itemType", s(e.itemType())),
           Map.entry("requested", n(e.requested())), Map.entry("pledged", n(0)),
           Map.entry("received", n(0)), Map.entry("remaining", n(e.requested())),
-          Map.entry("status", s("OPEN")), Map.entry("version", n(1))))
+          Map.entry("status", s("OPEN")), Map.entry("version", n(1)),
+          Map.entry("needVersion", n(e.version()))))
           .conditionExpression("attribute_not_exists(PK)").build());
     } catch (ConditionalCheckFailedException idempotent) { /* already projected */ }
   }
@@ -44,27 +48,36 @@ public class RunsProjector {
     int pledged = Integer.parseInt(cur.get("pledged").n());
     int received = Integer.parseInt(cur.get("received").n());
     int remaining = e.requested() - pledged - received;
-    ddb.updateItem(UpdateItemRequest.builder().tableName(table)
-        .key(RunsKeys.pledge(e.needId()))
-        .updateExpression("SET requested = :r, remaining = :rem")
-        .expressionAttributeValues(Map.of(":r", n(e.requested()), ":rem", n(remaining)))
-        .build());
+    guardedUpdate(e,
+        "SET requested = :r, remaining = :rem, needVersion = :v",
+        Map.of(":r", n(e.requested()), ":rem", n(remaining)), Map.of());
   }
 
   private void received(NeedEventPayload e) {
-    ddb.updateItem(UpdateItemRequest.builder().tableName(table)
-        .key(RunsKeys.pledge(e.needId()))
-        .updateExpression("SET received = received + :d, remaining = remaining - :d")
-        .conditionExpression("attribute_exists(PK)")
-        .expressionAttributeValues(Map.of(":d", n(e.receivedDelta()))).build());
+    guardedUpdate(e,
+        "SET received = received + :d, remaining = remaining - :d, needVersion = :v",
+        Map.of(":d", n(e.receivedDelta())), Map.of());
   }
 
   private void cancelled(NeedEventPayload e) {
-    ddb.updateItem(UpdateItemRequest.builder().tableName(table)
-        .key(RunsKeys.pledge(e.needId()))
-        .updateExpression("SET #s = :c")
-        .conditionExpression("attribute_exists(PK)")
-        .expressionAttributeNames(Map.of("#s", "status"))
-        .expressionAttributeValues(Map.of(":c", s("CANCELLED"))).build());
+    guardedUpdate(e,
+        "SET #s = :c, needVersion = :v",
+        Map.of(":c", s("CANCELLED")), Map.of("#s", "status"));
+  }
+
+  /** Apply only when the event version is newer than the stored needVersion; redelivery/reorder = no-op. */
+  private void guardedUpdate(NeedEventPayload e, String setExpr,
+      Map<String, AttributeValue> values, Map<String, String> names) {
+    var vals = new HashMap<>(values);
+    vals.put(":v", n(e.version()));
+    try {
+      ddb.updateItem(UpdateItemRequest.builder().tableName(table)
+          .key(RunsKeys.pledge(e.needId()))
+          .updateExpression(setExpr)
+          .conditionExpression("attribute_exists(PK) AND needVersion < :v")
+          .expressionAttributeValues(vals)
+          .expressionAttributeNames(names.isEmpty() ? null : names)
+          .build());
+    } catch (ConditionalCheckFailedException staleOrMissing) { /* idempotent no-op */ }
   }
 }

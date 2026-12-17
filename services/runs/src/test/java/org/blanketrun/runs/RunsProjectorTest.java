@@ -22,43 +22,63 @@ class RunsProjectorTest {
     return db.client().getItem(GetItemRequest.builder().tableName(table)
         .key(RunsKeys.pledge(needId)).consistentRead(true).build()).item();
   }
+  static NeedEventPayload posted(int req) {
+    return new NeedEventPayload(NeedEventPayload.POSTED, "need1", "sh1", "org1", "BLANKET", req, 0, 1);
+  }
 
   @Test void postedCreatesOpenPledgeWithOrg() {
-    proj.apply(new NeedEventPayload(NeedEventPayload.POSTED, "need1", "sh1", "org1", "BLANKET", 25, 0));
+    proj.apply(posted(25));
     var p = pledge("need1");
     assertEquals("25", p.get("requested").n());
     assertEquals("0", p.get("pledged").n());
     assertEquals("25", p.get("remaining").n());
     assertEquals("OPEN", p.get("status").s());
     assertEquals("org1", p.get("orgId").s());
+    assertEquals("1", p.get("needVersion").n());
   }
 
   @Test void postedIsIdempotent() {
-    var e = new NeedEventPayload(NeedEventPayload.POSTED, "need1", "sh1", "org1", "BLANKET", 25, 0);
-    proj.apply(e);
-    proj.apply(e);   // must not throw or overwrite
+    proj.apply(posted(25));
+    proj.apply(posted(25));   // must not throw or overwrite
     assertEquals("25", pledge("need1").get("remaining").n());
   }
 
   @Test void changedRecomputesRemaining() {
-    proj.apply(new NeedEventPayload(NeedEventPayload.POSTED, "need1", "sh1", "org1", "BLANKET", 25, 0));
-    proj.apply(new NeedEventPayload(NeedEventPayload.CHANGED, "need1", "sh1", "org1", "BLANKET", 10, 0));
+    proj.apply(posted(25));
+    proj.apply(new NeedEventPayload(NeedEventPayload.CHANGED, "need1", "sh1", "org1", "BLANKET", 10, 0, 2));
     var p = pledge("need1");
     assertEquals("10", p.get("requested").n());
     assertEquals("10", p.get("remaining").n());
   }
 
   @Test void receivedAdjustsReceivedAndRemaining() {
-    proj.apply(new NeedEventPayload(NeedEventPayload.POSTED, "need1", "sh1", "org1", "BLANKET", 25, 0));
-    proj.apply(new NeedEventPayload(NeedEventPayload.RECEIVED, "need1", "sh1", "org1", "BLANKET", 0, 3));
+    proj.apply(posted(25));
+    proj.apply(new NeedEventPayload(NeedEventPayload.RECEIVED, "need1", "sh1", "org1", "BLANKET", 0, 3, 2));
     var p = pledge("need1");
     assertEquals("3", p.get("received").n());
     assertEquals("22", p.get("remaining").n());
   }
 
+  @Test void receivedRedeliveryIsIdempotent() {
+    proj.apply(posted(25));
+    var rec = new NeedEventPayload(NeedEventPayload.RECEIVED, "need1", "sh1", "org1", "BLANKET", 0, 3, 2);
+    proj.apply(rec);
+    proj.apply(rec);   // same version redelivered -> must NOT double-apply the delta
+    var p = pledge("need1");
+    assertEquals("3", p.get("received").n());
+    assertEquals("22", p.get("remaining").n());
+  }
+
+  @Test void staleChangedIsNoOp() {
+    proj.apply(posted(25));
+    proj.apply(new NeedEventPayload(NeedEventPayload.CHANGED, "need1", "sh1", "org1", "BLANKET", 10, 0, 3)); // v3 applied
+    proj.apply(new NeedEventPayload(NeedEventPayload.CHANGED, "need1", "sh1", "org1", "BLANKET", 99, 0, 2)); // older v2 -> ignored
+    assertEquals("10", pledge("need1").get("requested").n());
+  }
+
   @Test void cancelledSetsStatus() {
-    proj.apply(new NeedEventPayload(NeedEventPayload.POSTED, "need1", "sh1", "org1", "BLANKET", 25, 0));
-    proj.apply(new NeedEventPayload(NeedEventPayload.CANCELLED, "need1", "sh1", "org1", "BLANKET", 0, 0));
+    proj.apply(posted(25));
+    proj.apply(new NeedEventPayload(NeedEventPayload.CANCELLED, "need1", "sh1", "org1", "BLANKET", 0, 0, 2));
     assertEquals("CANCELLED", pledge("need1").get("status").s());
   }
 }

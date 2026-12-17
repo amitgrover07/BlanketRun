@@ -121,3 +121,8 @@ Running record of what has been built, verified, and deferred. One entry per tas
 ### 2026-12-17 — Task 6: CDK NeedsTable (not deployed)
 - `amplify/stacks/needs-service.ts`: NeedsTable PK/SK + GSI1 (orgId#cityId#status / urgency#validUntil), streams, TTL, PITR, prod deletion protection.
 - Verified: `npx tsc --noEmit` → exit 0.
+
+### 2026-12-17 — Security follow-up: RunsProjector idempotency/ordering (automated review, 2× MEDIUM)
+- Findings: RECEIVED double-applies on redelivery; CHANGED is read-then-write (TOCTOU/lost update). Real for an at-least-once stream consumer; stock accuracy is the product's core (guardrails G2/G3), so fixed now rather than deferred.
+- Fix: added monotonic `version` to `NeedEventPayload` (= the need item's version); `NeedsService` emits it (post=1, update/cancel/receipt bump+return version). `RunsProjector` stores `needVersion` on PLEDGE and guards every non-create update with `attribute_exists AND needVersion < :v` (sets needVersion in the same write). Redelivered/out-of-order events are idempotent no-ops. Matches architecture §8.
+- Verified: `./mvnw test` → 26 tests (new: receivedRedeliveryIsIdempotent, staleChangedIsNoOp).

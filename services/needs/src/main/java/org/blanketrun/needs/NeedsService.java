@@ -31,7 +31,7 @@ public class NeedsService {
           Map.entry("version", n(1)), Map.entry("createdAt", s(now)), Map.entry("updatedAt", s(now)),
           Map.entry("source", s("FORM")))).build());
       events.add(new NeedEventPayload(NeedEventPayload.POSTED, needId, cmd.shelterId(), cmd.orgId(),
-          line.itemType(), line.requested(), 0));
+          line.itemType(), line.requested(), 0, 1));
     }
     return events;
   }
@@ -41,7 +41,8 @@ public class NeedsService {
         "SET requested = :r, updatedAt = :t, version = version + :one",
         Map.of(":r", n(cmd.requested()), ":t", s(Instant.now().toString()), ":one", n(1)), Map.of());
     return List.of(new NeedEventPayload(NeedEventPayload.CHANGED, cmd.needId(),
-        cmd.shelterId(), updated.get("orgId").s(), updated.get("itemType").s(), cmd.requested(), 0));
+        cmd.shelterId(), updated.get("orgId").s(), updated.get("itemType").s(), cmd.requested(), 0,
+        Integer.parseInt(updated.get("version").n())));
   }
 
   public List<NeedEventPayload> cancelNeed(String shelterId, String needId, int expectedVersion) {
@@ -50,18 +51,20 @@ public class NeedsService {
         Map.of(":c", s("CANCELLED"), ":t", s(Instant.now().toString()), ":one", n(1)),
         Map.of("#s", "status"));
     return List.of(new NeedEventPayload(NeedEventPayload.CANCELLED, needId,
-        shelterId, updated.get("orgId").s(), updated.get("itemType").s(), 0, 0));
+        shelterId, updated.get("orgId").s(), updated.get("itemType").s(), 0, 0,
+        Integer.parseInt(updated.get("version").n())));
   }
 
   public List<NeedEventPayload> confirmReceipt(String shelterId, String needId, int qty) {
     var res = ddb.updateItem(UpdateItemRequest.builder().tableName(table)
         .key(NeedsKeys.need(shelterId, needId))
-        .updateExpression("SET received = received + :q, updatedAt = :t")
+        .updateExpression("SET received = received + :q, updatedAt = :t, version = version + :one")
         .conditionExpression("attribute_exists(PK)")
-        .expressionAttributeValues(Map.of(":q", n(qty), ":t", s(Instant.now().toString())))
+        .expressionAttributeValues(Map.of(":q", n(qty), ":t", s(Instant.now().toString()), ":one", n(1)))
         .returnValues(ReturnValue.ALL_NEW).build()).attributes();
     return List.of(new NeedEventPayload(NeedEventPayload.RECEIVED, needId,
-        shelterId, res.get("orgId").s(), res.get("itemType").s(), 0, qty));
+        shelterId, res.get("orgId").s(), res.get("itemType").s(), 0, qty,
+        Integer.parseInt(res.get("version").n())));
   }
 
   /** Optimistic-locked update; 409 STALE_NEED on version mismatch. Returns the new item image. */
