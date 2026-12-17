@@ -216,3 +216,9 @@ Running record of what has been built, verified, and deferred. One entry per tas
 **State of the system:** 4 services (Runs, Needs, Inventory, Org) + projector; 4 CDK tables; 46 tests. The claim engine is fully data-driven, tenant-isolated on all legs, idempotent/version-ordered projections.
 
 **Still deferred:** real Streams→EventBridge→Lambda wiring; Cognito + post-confirmation trigger + API Gateway (the "make it callable" slice); re-approval/re-registration update ops (version bump + projector maxClaims update); point/shelter local-copy projections into Inventory/Needs; mid-route re-evaluation (matching/redirect slice); notifications/AppSync; AI services; PWA.
+
+## Slice E — Matching + mid-route redirect
+
+### 2026-12-17 — Task 1: Python scorer
+- New Python lane `services/matching/` (pytest, stdlib only). `scorer.py`: `Weights`, `Candidate`, `score()` — deterministic formula per PRD §16.1 AI-2.
+- Verified: `python -m pytest` → 6 passed.
