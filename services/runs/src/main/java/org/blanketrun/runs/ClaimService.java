@@ -23,6 +23,10 @@ public class ClaimService {
     var alloc = ddb.getItem(GetItemRequest.builder().tableName(table)
         .key(RunsKeys.alloc(cmd.bundleId())).consistentRead(true).build()).item();
     if (alloc == null || alloc.isEmpty()) throw new ApiError(404, "BUNDLE_NOT_FOUND", "Bundle not found");
+    // Tenant isolation: the caller's org (from the JWT in prod, never the body) must own the bundle.
+    // orgId persisted on the RUN is the authoritative bundle org, not the client-supplied value.
+    String bundleOrg = alloc.get("orgId").s();
+    if (!bundleOrg.equals(cmd.orgId())) throw new ApiError(403, "FORBIDDEN", "Different organisation");
     int bundleQty = Integer.parseInt(alloc.get("qtyTotal").n());
     int want = cmd.qtyMin() > 0 ? cmd.qtyMin() : bundleQty;
     int pledgeQty = Math.max(1, Math.min(bundleQty, want));
@@ -56,7 +60,7 @@ public class ClaimService {
       TransactWriteItem.builder().put(Put.builder().tableName(table)
         .item(Map.ofEntries(
           Map.entry("PK", s("RUN#" + runId)), Map.entry("SK", s("META")),
-          Map.entry("orgId", s(cmd.orgId())), Map.entry("volunteerId", s(cmd.volunteerId())),
+          Map.entry("orgId", s(bundleOrg)), Map.entry("volunteerId", s(cmd.volunteerId())),
           Map.entry("bundleId", s(cmd.bundleId())), Map.entry("needId", s(cmd.needId())),
           Map.entry("qty", n(pledgeQty)), Map.entry("state", s("CLAIMED")),
           Map.entry("leaseExpiresAt", s(lease.toString())),

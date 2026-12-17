@@ -52,6 +52,14 @@ class ClaimServiceTest {
     assertEquals("1", get(RunsKeys.vol("u1")).get("activeClaims").n());
   }
 
+  @Test void crossOrgClaimIsForbidden() {
+    var svc = new ClaimService(db.client(), table, 60, new NoopLeaseScheduler());
+    var ex = assertThrows(org.blanketrun.common.ApiError.class,
+        () -> svc.claim(new ClaimCommand("b1", "n1", "u1", "org2", 0)));   // bundle is org1
+    assertEquals(403, ex.status);
+    assertEquals("AVAILABLE", get(RunsKeys.alloc("b1")).get("status").s());  // untouched
+  }
+
   @Test void missingBundleIs404() {
     var svc = new ClaimService(db.client(), table, 60, new NoopLeaseScheduler());
     var ex = assertThrows(org.blanketrun.common.ApiError.class,
