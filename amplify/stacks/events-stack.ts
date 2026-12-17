@@ -16,7 +16,11 @@ export function buildEventBackbone(stack: Stack, tables: ddb.TableV2[]) {
     retention: Duration.days(365),
   });
 
-  const dlq = new sqs.Queue(stack, 'EventsDlq', { retentionPeriod: Duration.days(14) });
+  const dlq = new sqs.Queue(stack, 'EventsDlq', {
+    retentionPeriod: Duration.days(14),
+    encryption: sqs.QueueEncryption.KMS_MANAGED,   // encrypt failed event payloads at rest (architecture §11)
+    enforceSSL: true,                               // require TLS in transit
+  });
 
   // One generic publisher Lambda per table (distinct EVENT_SOURCE), reading that table's stream.
   const projector = new lambda.Function(stack, 'ProjectorFn', {

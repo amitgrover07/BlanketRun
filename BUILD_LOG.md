@@ -277,3 +277,20 @@ Running record of what has been built, verified, and deferred. One entry per tas
 ### 2026-12-17 — Task 5: CDK event backbone (not deployed)
 - `amplify/stacks/events-stack.ts`: EventBridge bus (+archive), SQS DLQ, a Python stream-publisher Lambda per table with DynamoDB-stream sources (LATEST, batch 25, reportBatchItemFailures, onFailure→DLQ), and a rule routing `blanketrun.*` → Java projector Lambda. `tsc --noEmit` exit 0.
 - Note: the CDK references `ProjectionLambda::handleRequest` — the thin EventBridge Lambda entrypoint wrapping `ProjectionHandler` lands with the deploy slice (same as API handler wrappers).
+
+### 2026-12-17 — Security follow-up: DLQ encryption (automated review, MEDIUM)
+- events-stack DLQ now `KMS_MANAGED` encryption at rest + `enforceSSL: true` (failed event payloads may carry orgId). `tsc` exit 0.
+
+### 2026-12-17 — Task 6: contract + close-out
+
+## Slice F — DONE (2026-12-17)
+
+**Outcome:** the transactional-outbox event backbone is built and unit-tested — service write carries `lastEvent`/`lastEventData` → stream-publisher Lambda → EventBridge → `ProjectionHandler` → `RunsProjector`. The real deploy is the only missing piece (needs AWS).
+
+**Verification:** Java `./mvnw test` → **57 green**; Python `stream-publisher` → **4**, `matching` → **12** (16 py). `amplify npx tsc --noEmit` → exit 0.
+
+**Files:** `services/stream-publisher/` (app.py, tests, pytest.ini, README envelope contract); `common-java/.../EventJson.java` (+jackson); `needs/.../NeedsService` outbox on postNeeds; `runs/.../ProjectionHandler.java` + test; `amplify/stacks/events-stack.ts`.
+
+**Security closed this slice:** publisher allowlist (anti-spoof) + chunking + partial-batch failures; DLQ encryption.
+
+**Deferred:** live deploy; `ProjectionLambda` entrypoint; outbox emission on remaining Needs mutations + Inventory/Org/Runs (mechanical); EventBridge Pipes (ADR-015 keeps the Lambda); API/Cognito.
