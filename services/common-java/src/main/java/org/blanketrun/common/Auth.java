@@ -1,0 +1,36 @@
+package org.blanketrun.common;
+import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyRequestEvent;
+import java.util.Map;
+
+/**
+ * Reads the authenticated principal from the Cognito JWT claims that API Gateway puts on the request.
+ * Tenant/identity (orgId, userId, groups) always come from the token — never the request body (arch §11).
+ */
+public final class Auth {
+  private Auth() {}
+
+  @SuppressWarnings("unchecked")
+  public static Map<String, Object> claims(APIGatewayProxyRequestEvent req) {
+    var ctx = req.getRequestContext();
+    if (ctx == null || ctx.getAuthorizer() == null) throw new ApiError(401, "UNAUTHENTICATED", "No token");
+    Object c = ctx.getAuthorizer().get("claims");
+    if (!(c instanceof Map)) throw new ApiError(401, "UNAUTHENTICATED", "No claims");
+    return (Map<String, Object>) c;
+  }
+
+  public static String sub(Map<String, Object> claims) { return str(claims, "sub"); }
+  public static String orgId(Map<String, Object> claims) { return str(claims, "custom:orgId"); }
+
+  /** Cognito puts groups in the `cognito:groups` claim (comma- or space-separated, or a list). */
+  public static void requireGroup(Map<String, Object> claims, String group) {
+    Object g = claims.get("cognito:groups");
+    boolean ok = g != null && g.toString().contains(group);
+    if (!ok) throw new ApiError(403, "FORBIDDEN", "Requires role " + group);
+  }
+
+  private static String str(Map<String, Object> claims, String key) {
+    Object v = claims.get(key);
+    if (v == null) throw new ApiError(401, "UNAUTHENTICATED", "Missing claim " + key);
+    return v.toString();
+  }
+}

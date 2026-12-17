@@ -1,0 +1,45 @@
+package org.blanketrun.runs;
+import com.amazonaws.services.lambda.runtime.Context;
+import com.amazonaws.services.lambda.runtime.RequestHandler;
+import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyRequestEvent;
+import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyResponseEvent;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.blanketrun.common.ApiError;
+import org.blanketrun.common.Auth;
+import org.blanketrun.common.Http;
+import software.amazon.awssdk.http.urlconnection.UrlConnectionHttpClient;
+import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
+
+/** POST /runs/claims — HTTP adapter over {@link ClaimService}. orgId/userId come from the JWT, not the body. */
+public class ClaimLambda implements RequestHandler<APIGatewayProxyRequestEvent, APIGatewayProxyResponseEvent> {
+  private static final ObjectMapper JSON = new ObjectMapper();
+  private final ClaimService service;
+
+  record Body(String bundleId, String needId, int qtyMin) {}
+
+  public ClaimLambda(ClaimService service) { this.service = service; }
+
+  // Lambda entry: build from environment (real lease scheduler deferred).
+  public ClaimLambda() {
+    DynamoDbClient ddb = DynamoDbClient.builder().httpClient(UrlConnectionHttpClient.create()).build();
+    int lease = Integer.parseInt(System.getenv().getOrDefault("LEASE_MINUTES", "60"));
+    this.service = new ClaimService(ddb, System.getenv("RUNS_TABLE"), lease, new NoopLeaseScheduler());
+  }
+
+  @Override
+  public APIGatewayProxyResponseEvent handleRequest(APIGatewayProxyRequestEvent req, Context ctx) {
+    try {
+      var claims = Auth.claims(req);
+      Auth.requireGroup(claims, "VOLUNTEER");
+      String userId = Auth.sub(claims);
+      String orgId = Auth.orgId(claims);
+      Body b = JSON.readValue(req.getBody(), Body.class);
+      var res = service.claim(new ClaimCommand(b.bundleId(), b.needId(), userId, orgId, b.qtyMin()));
+      return Http.json(201, res);
+    } catch (ApiError e) {
+      return Http.fromError(e);
+    } catch (Exception e) {
+      return Http.problem(500, "INTERNAL", "Something went wrong");
+    }
+  }
+}

@@ -312,3 +312,14 @@ Running record of what has been built, verified, and deferred. One entry per tas
 - CDK `intake-service.ts`: IntakeTable + Intake Lambda + least-priv Bedrock IAM (India profile + both regional FM ARNs). Not deployed.
 - Verified: `python -m pytest` → 5 passed; `tsc --noEmit` exit 0.
 - Deferred: live Bedrock; 150-case eval harness in CI; aiTrace persistence; human-confirm UI.
+
+## Slice J — API + Cognito + Lambda handlers (2026-12-17)
+- common-java: `Auth` (JWT claims → sub/orgId/groups; identity from token never body, arch §11) + `Http` (proxy responses + RFC9457 problem+json) + aws-lambda-java-core/events. Tested (HttpAuthTest 4/4).
+- runs: `ClaimLambda` — POST /runs/claims HTTP adapter over ClaimService (requireGroup VOLUNTEER, orgId/userId from JWT). Tested (ClaimLambdaTest 3/3: 201 / 403 non-volunteer / 409 BUNDLE_TAKEN).
+- CDK `api-stack.ts`: Cognito user pool (email sign-in, TOTP optional, custom:orgId, 4 groups) + REST API + Cognito authorizer + /runs/claims route + SnapStart. Raw CDK (Amplify defineAuth is the deploy path). Not deployed.
+- Verified: Java `./mvnw test` → 64 green; `tsc --noEmit` exit 0.
+- Deferred: the other endpoints (needs/inventory/intake/match/redirect handlers — same adapter pattern), Amplify defineAuth wiring, real lease scheduler, WAF, DLT SMS.
+
+### 2026-12-17 — Security follow-up: ai-intake guardrails (automated review, HIGH+3 MEDIUM)
+- Fixed: empty-evidence now fails CLOSED (drop); grounding uses full-evidence containment (min len 3) not a 12-char prefix; quantity has an absolute ceiling (ABS_MAX_QTY=1000) applied even when headcount is unknown, plus qty>=1; PII strip broadened to separated phone digits and now masks emails too.
+- Verified: ai-intake pytest 8 passed (added empty-evidence, absolute-cap, separated-phone/email tests).

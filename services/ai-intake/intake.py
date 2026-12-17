@@ -7,25 +7,34 @@ returns a draft to confirm; nothing is saved here.
 import re
 
 ITEM_TYPES = ["BLANKET", "JACKET", "SWEATER", "SHAWL", "SOCKS", "CAP", "MAT", "GLOVES"]
-_PHONE = re.compile(r"(\+?91[\-\s]?)?[6-9]\d{9}")
+ABS_MAX_QTY = 1000          # hard ceiling even when headcount is unknown
+MIN_EVIDENCE_LEN = 3        # evidence must be a meaningful span, not a stray char
+
+# Indian mobile numbers allowing interior spaces / hyphens / dots between digit runs.
+_PHONE = re.compile(r"(?:\+?91[\s\-.]?)?[6-9]\d(?:[\s\-.]?\d){8}")
+_EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
 
 
 def strip_pii(text: str) -> str:
-    return _PHONE.sub("[phone]", text)[:1000]
+    masked = _EMAIL.sub("[email]", text)
+    masked = _PHONE.sub("[phone]", masked)
+    return masked[:1000]
 
 
 def apply_guardrails(draft: dict, source_text: str) -> dict:
-    """Drop items whose evidence isn't in the source (hallucination, G11) or whose qty exceeds
-    3x the headcount (quantity sanity)."""
+    """Keep only grounded, sanity-checked items (anti-hallucination G11):
+    - evidence must be present AND fully contained in the source text (fail-closed);
+    - qty must not exceed 3x headcount (when known) nor an absolute ceiling."""
     lowered = source_text.lower()
     hc = draft.get("headcount")
+    cap = 3 * hc if hc else ABS_MAX_QTY
     kept = []
     for it in draft.get("items", []):
-        ev = (it.get("evidence") or "").lower()[:12]
-        if ev and ev not in lowered:
-            continue
-        if hc and it.get("qty", 0) > 3 * hc:
-            continue
+        ev = (it.get("evidence") or "").strip().lower()
+        if len(ev) < MIN_EVIDENCE_LEN or ev not in lowered:
+            continue  # ungrounded -> drop
+        if it.get("qty", 0) > cap or it.get("qty", 0) < 1:
+            continue  # quantity out of sane bounds -> drop
         kept.append(it)
     draft["items"] = kept
     return draft
