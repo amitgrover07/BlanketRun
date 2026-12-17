@@ -35,7 +35,7 @@ class NeedToClaimE2ETest {
       "PK", s("ALLOC#b1"), "SK", s("META"), "status", s("AVAILABLE"),
       "orgId", s("org1"), "qtyTotal", n(10), "version", n(1)))).build());
     db.client().putItem(PutItemRequest.builder().tableName(runsTable).item(new HashMap<>(Map.of(
-      "PK", s("VOL#u1"), "SK", s("META"), "activeClaims", n(0), "maxClaims", n(2)))).build());
+      "PK", s("VOL#u1"), "SK", s("META"), "activeClaims", n(0), "maxClaims", n(2), "orgId", s("org1")))).build());
 
     // 4. Volunteer claims against the projected need
     var claim = new ClaimService(db.client(), runsTable, 60, new NoopLeaseScheduler());

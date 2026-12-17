@@ -31,9 +31,11 @@ class ClaimServiceTest {
       "requested", n(requested), "pledged", n(0), "received", n(0),
       "remaining", n(requested), "version", n(1)))).build());
   }
-  void seedVol(String id, int active, int max) {
+  void seedVol(String id, int active, int max) { seedVol(id, active, max, "org1"); }
+  void seedVol(String id, int active, int max, String org) {
     db.client().putItem(PutItemRequest.builder().tableName(table).item(new HashMap<>(Map.of(
-      "PK", s("VOL#"+id), "SK", s("META"), "activeClaims", n(active), "maxClaims", n(max)))).build());
+      "PK", s("VOL#"+id), "SK", s("META"), "activeClaims", n(active), "maxClaims", n(max),
+      "orgId", s(org)))).build());
   }
   Map<String,AttributeValue> get(Map<String,AttributeValue> key) {
     return db.client().getItem(GetItemRequest.builder().tableName(table).key(key).consistentRead(true).build()).item();
@@ -70,6 +72,15 @@ class ClaimServiceTest {
     assertEquals(403, ex.status);
     assertEquals("AVAILABLE", get(RunsKeys.alloc("b1")).get("status").s());
     assertEquals("25", get(RunsKeys.pledge("n2")).get("remaining").n());   // untouched
+  }
+
+  @Test void crossOrgVolunteerClaimForbidden() {
+    seedVol("u9", 0, 2, "org2");                  // volunteer belongs to org2
+    var svc = new ClaimService(db.client(), table, 60, new NoopLeaseScheduler());
+    var ex = assertThrows(org.blanketrun.common.ApiError.class,
+        () -> svc.claim(new ClaimCommand("b1", "n1", "u9", "org1", 0)));   // bundle+need org1, caller org1
+    assertEquals(403, ex.status);
+    assertEquals("AVAILABLE", get(RunsKeys.alloc("b1")).get("status").s());
   }
 
   @Test void missingBundleIs404() {

@@ -42,7 +42,7 @@ class BundleNeedToClaimE2ETest {
 
     // 3. Only the volunteer load is seeded directly (Org projection is a later slice)
     db.client().putItem(PutItemRequest.builder().tableName(runsTable).item(new HashMap<>(Map.of(
-      "PK", s("VOL#u1"), "SK", s("META"), "activeClaims", n(0), "maxClaims", n(2)))).build());
+      "PK", s("VOL#u1"), "SK", s("META"), "activeClaims", n(0), "maxClaims", n(2), "orgId", s("org1")))).build());
 
     // 4. Claim consumes the projected bundle + need
     var claim = new ClaimService(db.client(), runsTable, 60, new NoopLeaseScheduler());

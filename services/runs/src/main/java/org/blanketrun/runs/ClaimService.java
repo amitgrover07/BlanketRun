@@ -34,6 +34,13 @@ public class ClaimService {
     if (pledge != null && !pledge.isEmpty() && !cmd.orgId().equals(pledge.get("orgId").s()))
       throw new ApiError(403, "FORBIDDEN", "Different organisation");
 
+    // Tenant isolation on the volunteer too: the VOL record must belong to the caller's org.
+    var volRec = ddb.getItem(GetItemRequest.builder().tableName(table)
+        .key(RunsKeys.vol(cmd.volunteerId())).consistentRead(true).build()).item();
+    if (volRec != null && !volRec.isEmpty() && volRec.get("orgId") != null
+        && !cmd.orgId().equals(volRec.get("orgId").s()))
+      throw new ApiError(403, "FORBIDDEN", "Different organisation");
+
     int bundleQty = Integer.parseInt(alloc.get("qtyTotal").n());
     int want = cmd.qtyMin() > 0 ? cmd.qtyMin() : bundleQty;
     int pledgeQty = Math.max(1, Math.min(bundleQty, want));
@@ -61,8 +68,8 @@ public class ClaimService {
       TransactWriteItem.builder().update(Update.builder().tableName(table)
         .key(RunsKeys.vol(cmd.volunteerId()))
         .updateExpression("SET activeClaims = activeClaims + :one")
-        .conditionExpression("activeClaims < maxClaims")
-        .expressionAttributeValues(Map.of(":one", n(1)))
+        .conditionExpression("activeClaims < maxClaims AND orgId = :vorg")
+        .expressionAttributeValues(Map.of(":one", n(1), ":vorg", s(cmd.orgId())))
         .build()).build(),
       TransactWriteItem.builder().put(Put.builder().tableName(table)
         .item(Map.ofEntries(

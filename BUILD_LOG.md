@@ -185,3 +185,8 @@ Running record of what has been built, verified, and deferred. One entry per tas
 ### 2026-12-17 — Task 3: RunsProjector VOL overload
 - `RunsProjector.apply(UserEventPayload)`: UserApproved → VOL# {activeClaims 0, maxClaims, orgId, reliabilityScore 100, userVersion}, idempotent (attribute_not_exists) so redelivery never resets activeClaims.
 - Verified: RunsProjectorUserTest 2/2 (incl. redelivery does not reset an in-flight activeClaims).
+
+### 2026-12-17 — Task 4: org-scope the VOL leg (CLOSES the final tenant-isolation finding)
+- ClaimService now reads VOL# and rejects cross-org volunteer (403), plus `orgId = :vorg` on the VOL-leg condition. All THREE claim legs (ALLOC, PLEDGE, VOL) are now org-scoped — the original HIGH "scope every resource" finding is fully closed.
+- Updated all VOL seeds (Claim/Expire/Concurrency + both E2E) with orgId; added `crossOrgVolunteerClaimForbidden`.
+- Verified: `./mvnw test` → 44 tests green.

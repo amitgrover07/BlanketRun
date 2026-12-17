@@ -26,7 +26,7 @@ class ClaimConcurrencyTest {
     int n = 50;
     for (int i = 0; i < n; i++) {
       db.client().putItem(PutItemRequest.builder().tableName(table).item(new HashMap<>(Map.of(
-        "PK", s("VOL#u" + i), "SK", s("META"), "activeClaims", n(0), "maxClaims", n(2)))).build());
+        "PK", s("VOL#u" + i), "SK", s("META"), "activeClaims", n(0), "maxClaims", n(2), "orgId", s("org1")))).build());
     }
 
     var svc = new ClaimService(db.client(), table, 60, new NoopLeaseScheduler());

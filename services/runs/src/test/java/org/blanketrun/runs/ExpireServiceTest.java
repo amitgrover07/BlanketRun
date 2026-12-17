@@ -22,7 +22,7 @@ class ExpireServiceTest {
       "PK", s("PLEDGE#n1"), "SK", s("META"), "status", s("OPEN"), "orgId", s("org1"),
       "requested", n(25), "pledged", n(0), "received", n(0), "remaining", n(25), "version", n(1)))).build());
     db.client().putItem(PutItemRequest.builder().tableName(table).item(new HashMap<>(Map.of(
-      "PK", s("VOL#u1"), "SK", s("META"), "activeClaims", n(0), "maxClaims", n(2)))).build());
+      "PK", s("VOL#u1"), "SK", s("META"), "activeClaims", n(0), "maxClaims", n(2), "orgId", s("org1")))).build());
   }
   Map<String,AttributeValue> get(Map<String,AttributeValue> k) {
     return db.client().getItem(GetItemRequest.builder().tableName(table).key(k).consistentRead(true).build()).item();
