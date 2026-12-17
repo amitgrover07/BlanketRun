@@ -294,3 +294,9 @@ Running record of what has been built, verified, and deferred. One entry per tas
 **Security closed this slice:** publisher allowlist (anti-spoof) + chunking + partial-batch failures; DLQ encryption.
 
 **Deferred:** live deploy; `ProjectionLambda` entrypoint; outbox emission on remaining Needs mutations + Inventory/Org/Runs (mechanical); EventBridge Pipes (ADR-015 keeps the Lambda); API/Cognito.
+
+## Slice G — Forecast service (2026-12-17)
+- Python `services/forecast/`: `heuristic.py` (cold-start demand), `regression.py` (stdlib OLS for history), `weather.py` (Open-Meteo URL+parser, live fetch deferred), `forecast.py` (`cold_night_card` → expected need vs stock gap).
+- CDK `forecast-service.ts`: ForecastTable + nightly scheduler (15:30 UTC) → forecast Lambda. Not deployed.
+- Verified: `python -m pytest` → 7 passed; `tsc --noEmit` exit 0.
+- Deferred: live Open-Meteo fetch; model training/persistence; IMD cold-wave flag; ForecastUpdated → admin board.
