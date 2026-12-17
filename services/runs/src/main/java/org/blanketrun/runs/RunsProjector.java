@@ -1,6 +1,7 @@
 package org.blanketrun.runs;
 import org.blanketrun.common.BundleEventPayload;
 import org.blanketrun.common.NeedEventPayload;
+import org.blanketrun.common.UserEventPayload;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.*;
 import java.util.HashMap;
@@ -26,6 +27,23 @@ public class RunsProjector {
       case NeedEventPayload.CANCELLED -> cancelled(e);
       default -> { /* unknown event types ignored */ }
     }
+  }
+
+  // ---- User events -> VOL# projection ----
+
+  public void apply(UserEventPayload e) {
+    if (UserEventPayload.APPROVED.equals(e.type())) userApproved(e);
+  }
+
+  private void userApproved(UserEventPayload e) {
+    try {
+      ddb.putItem(PutItemRequest.builder().tableName(table).item(Map.ofEntries(
+          Map.entry("PK", s("VOL#" + e.userId())), Map.entry("SK", s("META")),
+          Map.entry("activeClaims", n(0)), Map.entry("maxClaims", n(e.maxClaims())),
+          Map.entry("orgId", s(e.orgId())), Map.entry("reliabilityScore", n(100)),
+          Map.entry("version", n(1)), Map.entry("userVersion", n(e.version()))))
+          .conditionExpression("attribute_not_exists(PK)").build());
+    } catch (ConditionalCheckFailedException idempotent) { /* already projected; don't reset activeClaims */ }
   }
 
   // ---- Bundle events -> ALLOC# projection ----

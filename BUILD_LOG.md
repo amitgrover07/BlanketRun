@@ -181,3 +181,7 @@ Running record of what has been built, verified, and deferred. One entry per tas
 ### 2026-12-17 — Task 2: Org service
 - New `org` module: `OrgKeys`, `ApproveUserCommand`/`RegisterPointCommand`/`RegisterShelterCommand`, `OrgService` (approveUser→USER# APPROVED + UserApproved event; registerPoint/registerShelter→registry items). OrgTable per arch §3. Cognito wiring deferred to API/auth slice.
 - Verified: OrgServiceTest 3/3 green.
+
+### 2026-12-17 — Task 3: RunsProjector VOL overload
+- `RunsProjector.apply(UserEventPayload)`: UserApproved → VOL# {activeClaims 0, maxClaims, orgId, reliabilityScore 100, userVersion}, idempotent (attribute_not_exists) so redelivery never resets activeClaims.
+- Verified: RunsProjectorUserTest 2/2 (incl. redelivery does not reset an in-flight activeClaims).
