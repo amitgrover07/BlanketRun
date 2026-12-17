@@ -37,3 +37,9 @@ Running record of what has been built, verified, and deferred. One entry per tas
 - Built `ClaimCommand`/`ClaimResult` records, `LeaseScheduler` interface + `NoopLeaseScheduler`, and `ClaimService` — the 4-op `TransactWriteItems` (ALLOC available→claimed; PLEDGE room check; VOL limit; RUN idempotent create) per architecture §6.2. Conflict → ApiError(409, mapped code); missing bundle → 404.
 - Verified: ClaimServiceTest 2/2 green (happy path pledges 10 of bundle, remaining 25→15, activeClaims→1; missing bundle → 404).
 - Deferred: real EventBridge Scheduler impl (NoopLeaseScheduler used); API Gateway handler wrapper.
+
+### 2026-12-17 — Task 6: concurrency proof (THE hard problem)
+- `ClaimConcurrencyTest`: 50 threads race one bundle via `ExecutorService` + `CountDownLatch`.
+- RESULT: success=1, BUNDLE_TAKEN=49, other=0; ALLOC=CLAIMED, pledged=10, remaining=15. Single-winner guarantee proven at the DynamoDB conditional-transaction level.
+- Full suite `./mvnw test`: 11 tests, 7 classes, all green.
+- Deferred: nothing new.
