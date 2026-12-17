@@ -226,3 +226,7 @@ Running record of what has been built, verified, and deferred. One entry per tas
 ### 2026-12-17 — Tasks 2+3: matching + explain (python)
 - `explain.py` template; `matching.py` `rank`/`best_alternative`/`reevaluate`.
 - Verified: `python -m pytest` → 12 passed (scorer 6, explain 1, matching 5).
+
+### 2026-12-17 — Task 4: Java RedirectService
+- `RedirectService.redirect(runId,newNeedId,qtyMin)`: atomic TransactWriteItems — release old PLEDGE, pledge new PLEDGE (cond OPEN AND remaining>=q AND orgId=:org), RUN→REDIRECTED + needId/GSI2 updated. Cross-org/no-room target → 409 REDIRECT_TARGET_UNAVAILABLE.
+- Verified: RedirectServiceTest 3/3 green.
