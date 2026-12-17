@@ -6,6 +6,17 @@ The pure `record_handler` is unit-tested with constructed records; `handler` is 
 import json
 import uuid
 
+# Anti-spoofing: only known domain event names are ever forwarded. An item carrying an
+# unrecognised `lastEvent` is dropped rather than echoed onto the bus.
+ALLOWED_DETAIL_TYPES = {
+    "NeedPosted", "NeedChanged", "NeedCancelled", "NeedReceived",
+    "BundleCreated", "BundleVoided", "BundleAdjusted", "UserApproved",
+    "RunClaimed", "RunReleased", "RunExpired", "RunPickedUp",
+    "RunDelivered", "RunRedirected", "RunNeedsAttention",
+}
+
+EVENTBRIDGE_MAX_ENTRIES = 10  # PutEvents hard limit per call
+
 
 def _v(av):
     if av is None:
@@ -23,6 +34,9 @@ def record_handler(record, sink, source, bus):
     img = record.get("dynamodb", {}).get("NewImage") or {}
     if "lastEvent" not in img:
         return  # not an event-carrying write
+    detail_type = _v(img["lastEvent"])
+    if detail_type not in ALLOWED_DETAIL_TYPES:
+        return  # anti-spoofing: never forward an unknown event name
     occurred = _v(img.get("updatedAt")) or _v(img.get("createdAt"))
     detail = {
         "eventId": str(uuid.uuid4()),
@@ -33,7 +47,7 @@ def record_handler(record, sink, source, bus):
     }
     sink.append({
         "Source": source,
-        "DetailType": _v(img["lastEvent"]),
+        "DetailType": detail_type,
         "EventBusName": bus,
         "Detail": json.dumps(detail),
     })
@@ -43,9 +57,27 @@ def handler(event, context):
     import os
     import boto3
     client = boto3.client("events")
-    entries = []
+    source = os.environ["EVENT_SOURCE"]
+    bus = os.environ["BUS_NAME"]
+
+    # pair each entry with its record's stream sequence number for partial-batch failure reporting
+    pairs = []
     for r in event.get("Records", []):
-        record_handler(r, entries, os.environ["EVENT_SOURCE"], os.environ["BUS_NAME"])
-    if entries:
-        client.put_events(Entries=entries)
-    return {"batchItemFailures": []}
+        tmp = []
+        record_handler(r, tmp, source, bus)
+        seq = r.get("dynamodb", {}).get("SequenceNumber")
+        for e in tmp:
+            pairs.append((seq, e))
+
+    failures = []
+    for i in range(0, len(pairs), EVENTBRIDGE_MAX_ENTRIES):
+        chunk = pairs[i:i + EVENTBRIDGE_MAX_ENTRIES]
+        resp = client.put_events(Entries=[e for _, e in chunk])
+        if resp.get("FailedEntryCount"):
+            for (seq, _entry), res in zip(chunk, resp.get("Entries", [])):
+                if res.get("ErrorCode") and seq:
+                    failures.append({"itemIdentifier": seq})
+    # dedupe (a record can map to a single entry here, but guard anyway)
+    seen = set()
+    unique = [f for f in failures if not (f["itemIdentifier"] in seen or seen.add(f["itemIdentifier"]))]
+    return {"batchItemFailures": unique}

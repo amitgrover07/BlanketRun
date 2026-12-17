@@ -25,6 +25,14 @@ def test_skips_non_event_write():
     assert sink == []
 
 
+def test_skips_unknown_detail_type_anti_spoof():
+    sink = []
+    img = {"lastEvent": {"S": "EvilForgedEvent"},
+           "lastEventData": {"S": json.dumps({"x": 1})}, "orgId": {"S": "attacker"}}
+    record_handler(rec(img), sink, source="s", bus="b")
+    assert sink == []   # unknown event names are never forwarded
+
+
 def test_occurred_at_falls_back_to_created_at():
     sink = []
     img = {"lastEvent": {"S": "NeedPosted"},
