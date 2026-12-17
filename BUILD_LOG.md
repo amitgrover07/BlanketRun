@@ -250,3 +250,9 @@ Running record of what has been built, verified, and deferred. One entry per tas
 - Fixed: redirect now takes `(actorId, actorOrgId, …)` and rejects anyone but the run's own volunteer in its org (403); RUN write conditioned on `state = :read AND needId = :old AND volunteerId = :actor AND version = :ver` with version bump; old-need release guarded by `pledged >= :q`; partial redirect rejected (400, split deferred) so sum(pledged)/run.qty stay consistent.
 - Verified: RedirectServiceTest 6/6 (ownership 403, wrong-org 403, partial 400, move/cross-org/no-room).
 - Deferred: coordinator-role override; split/partial redirect with run.qty update.
+
+## Slice F — Stream publisher + event backbone
+
+### 2026-12-17 — Task 1: EventJson + Jackson
+- Added jackson-databind 2.18.2 to common-java; `EventJson.data(payload)` serializes a payload to the `lastEventData` JSON string. Reinstalled common-java.
+- Verified: EventJsonTest 1/1 green.
