@@ -333,3 +333,9 @@ Running record of what has been built, verified, and deferred. One entry per tas
 ### 2026-12-17 — Security follow-up: Cognito client attribute write-scoping (automated review, CRITICAL)
 - Finding: self-signup + a client able to write `custom:orgId`/`custom:status` would let a user set their own tenant → bypass all org scoping (the backend trusts orgId from the JWT).
 - Fix (api-stack.ts): the web client `readAttributes` include orgId/status (token carries them) but `writeAttributes` are email-only. Tenant/approval attributes are set exclusively by the admin approval flow (AdminUpdateUserAttributes). `tsc` exit 0.
+
+## Slice L — Reconciliation + CI (2026-12-17)
+- `ReconciliationService.reconcile(now)` (impl-guide §16, guardrail G1): scans active runs, expires overdue CLAIMED leases via ExpireService (backstop for a missed Scheduler), flags any bundle with >1 active run. Returns {expired, integrityViolations}.
+- CI: `amplify.yml` (backend Java+Python build/test + pipeline-deploy; frontend web build) and `.github/workflows/ci.yml` (java test, python matrix, web test+build, infra tsc — runs on PR + push to main).
+- Verified: ReconciliationServiceTest 3/3 (expires overdue, leaves fresh, flags double-active); Java `./mvnw test` → 67 green.
+- Deferred: wire reconciliation to a nightly Scheduler Lambda; emit IntegrityViolation CloudWatch metric + alarm (G1).
