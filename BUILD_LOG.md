@@ -273,3 +273,7 @@ Running record of what has been built, verified, and deferred. One entry per tas
 ### 2026-12-17 — Task 4: ProjectionHandler (event -> projector)
 - `ProjectionHandler.handle(detailType, detailJson)` parses the event `data` (the serialized payload) via Jackson and dispatches to `RunsProjector.apply` for Need/Bundle/User events; unknown type is a no-op. Closes the loop: event JSON -> projection.
 - Verified: ProjectionHandlerTest 3/3 (NeedPosted -> PLEDGE, BundleCreated -> ALLOC, unknown no-op).
+
+### 2026-12-17 — Task 5: CDK event backbone (not deployed)
+- `amplify/stacks/events-stack.ts`: EventBridge bus (+archive), SQS DLQ, a Python stream-publisher Lambda per table with DynamoDB-stream sources (LATEST, batch 25, reportBatchItemFailures, onFailure→DLQ), and a rule routing `blanketrun.*` → Java projector Lambda. `tsc --noEmit` exit 0.
+- Note: the CDK references `ProjectionLambda::handleRequest` — the thin EventBridge Lambda entrypoint wrapping `ProjectionHandler` lands with the deploy slice (same as API handler wrappers).
