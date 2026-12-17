@@ -1,4 +1,4 @@
-package org.blanketrun.runs;
+package org.blanketrun.common;
 import com.amazonaws.services.dynamodbv2.local.main.ServerRunner;
 import com.amazonaws.services.dynamodbv2.local.server.DynamoDBProxyServer;
 import software.amazon.awssdk.auth.credentials.*;
@@ -9,6 +9,7 @@ import software.amazon.awssdk.services.dynamodb.model.*;
 import java.net.URI;
 import java.net.ServerSocket;
 
+/** Shared in-JVM DynamoDB Local test harness. Creates generic PK/SK tables (used by Runs and Needs). */
 public class LocalDynamo {
   public static final String TABLE = "RunsTable-test";
   private DynamoDBProxyServer server;
@@ -35,7 +36,8 @@ public class LocalDynamo {
 
   public DynamoDbClient client() { return client; }
 
-  public void createRunsTable(String tableName) {
+  /** Create a generic single-table PK/SK table (same shape for Runs and Needs). */
+  public void createTable(String tableName) {
     client.createTable(CreateTableRequest.builder()
         .tableName(tableName)
         .attributeDefinitions(

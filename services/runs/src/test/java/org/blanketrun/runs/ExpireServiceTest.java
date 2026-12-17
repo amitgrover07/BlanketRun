@@ -1,4 +1,5 @@
 package org.blanketrun.runs;
+import org.blanketrun.common.LocalDynamo;
 import org.junit.jupiter.api.*;
 import software.amazon.awssdk.services.dynamodb.model.*;
 import java.util.*;
@@ -13,7 +14,7 @@ class ExpireServiceTest {
   String table;
   @BeforeEach void fresh() {
     table = "exp_" + System.nanoTime();
-    db.createRunsTable(table);
+    db.createTable(table);
     db.client().putItem(PutItemRequest.builder().tableName(table).item(new HashMap<>(Map.of(
       "PK", s("ALLOC#b1"), "SK", s("META"), "status", s("AVAILABLE"),
       "orgId", s("org1"), "qtyTotal", n(10), "version", n(1)))).build());

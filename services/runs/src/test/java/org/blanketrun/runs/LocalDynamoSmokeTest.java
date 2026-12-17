@@ -1,4 +1,5 @@
 package org.blanketrun.runs;
+import org.blanketrun.common.LocalDynamo;
 import org.junit.jupiter.api.*;
 import software.amazon.awssdk.services.dynamodb.model.*;
 import java.util.Map;
@@ -7,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class LocalDynamoSmokeTest {
   static LocalDynamo db;
-  @BeforeAll static void up() { db = LocalDynamo.start(); db.createRunsTable(LocalDynamo.TABLE); }
+  @BeforeAll static void up() { db = LocalDynamo.start(); db.createTable(LocalDynamo.TABLE); }
   @AfterAll static void down() { db.stop(); }
 
   @Test void putAndGet() {

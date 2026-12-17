@@ -94,3 +94,9 @@ Running record of what has been built, verified, and deferred. One entry per tas
 - Automated review (2× HIGH): claim transaction org-scopes only ALLOC (bundle), not PLEDGE (need) or VOL (volunteer).
 - Acknowledged, same deferral as above. `PLEDGE#`/`VOL#` are projections owned by the Needs and Org services (future slices) and do not yet carry `orgId`; that schema is undesigned. Enforced control today = bundle-org check (403 on mismatch). Not exploitable in slice A: no API/JWT, `cmd.orgId` is trusted (test-only), single-org dataset.
 - MUST-DO when projections land: add `orgId = :callerOrg` conditionExpression (or pre-check) to the PLEDGE and VOL updates so all three mutated items are validated against the authenticated principal. Tracked here as the acceptance criterion for the Needs/Org projection slice.
+
+## Slice B — Needs service + projection
+
+### 2026-12-17 — Task 1: shared DynamoDB-Local harness
+- Moved `LocalDynamo` to `common-java` (test sources) and publish it via a `test-jar`; `createRunsTable`→`createTable` (generic PK/SK). `runs` now depends on the common-java test-jar. Native-lib copy + surefire sqlite path added to common-java.
+- Verified: `./mvnw test` → 13 tests green through the shared harness.

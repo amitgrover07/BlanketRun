@@ -1,4 +1,5 @@
 package org.blanketrun.runs;
+import org.blanketrun.common.LocalDynamo;
 import org.junit.jupiter.api.*;
 import software.amazon.awssdk.services.dynamodb.model.*;
 import java.util.*;
@@ -13,7 +14,7 @@ class ClaimServiceTest {
   String table;
   @BeforeEach void freshTable(TestInfo info) {
     table = "t_" + Math.abs(info.getDisplayName().hashCode()) + "_" + System.nanoTime();
-    db.createRunsTable(table);
+    db.createTable(table);
     seedAlloc("b1", "org1", 10);
     seedPledge("n1", 25);
     seedVol("u1", 0, 2);
