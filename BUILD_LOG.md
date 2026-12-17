@@ -230,3 +230,17 @@ Running record of what has been built, verified, and deferred. One entry per tas
 ### 2026-12-17 — Task 4: Java RedirectService
 - `RedirectService.redirect(runId,newNeedId,qtyMin)`: atomic TransactWriteItems — release old PLEDGE, pledge new PLEDGE (cond OPEN AND remaining>=q AND orgId=:org), RUN→REDIRECTED + needId/GSI2 updated. Cross-org/no-room target → 409 REDIRECT_TARGET_UNAVAILABLE.
 - Verified: RedirectServiceTest 3/3 green.
+
+### 2026-12-17 — Task 5: contract + close-out
+
+## Slice E — DONE (2026-12-17)
+
+**Outcome:** deterministic ranked run suggestions + redirect selection (Python, per ADR-008) and the mid-route redirect re-pledge write (Java consistency core). First polyglot slice — Python lane stood up with pytest.
+
+**Verification:** Python `cd services/matching && python -m pytest` → **12 passed**. Java `cd services && ./mvnw test` → **49 tests green**.
+
+**Files:** `services/matching/` (scorer.py, matching.py, explain.py, tests, pytest.ini, README contract); `services/runs/.../RedirectService.java` + `RedirectServiceTest`.
+
+**Cross-lane contract:** `reevaluate(...)` option `{run_id,new_need_id,qty}` → Java `RedirectService.redirect(runId,newNeedId,qtyMin)`. Documented in `services/matching/README.md`.
+
+**Deferred:** on-NeedChanged auto-trigger + GSI2 run-finder + `RedirectSuggested` event; real Bedrock explanation; distance sourcing from Org geo (point/shelter projections); notifications; API; Parameter Store weights.
