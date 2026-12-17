@@ -1,0 +1,93 @@
+package org.blanketrun.inventory;
+import org.blanketrun.common.ApiError;
+import org.blanketrun.common.BundleEventPayload;
+import org.blanketrun.common.Ulid;
+import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
+import software.amazon.awssdk.services.dynamodb.model.*;
+import java.security.SecureRandom;
+import java.time.Instant;
+import java.util.*;
+import static org.blanketrun.common.Av.*;
+
+public class InventoryService {
+  private static final SecureRandom RAND = new SecureRandom();
+  private final DynamoDbClient ddb;
+  private final String table;
+
+  public InventoryService(DynamoDbClient ddb, String table) { this.ddb = ddb; this.table = table; }
+
+  public List<BundleEventPayload> createBundle(CreateBundleCommand cmd) {
+    String bundleId = "b_" + Ulid.next();
+    String code = cmd.pointCode() + "-" + String.format("%04d", RAND.nextInt(10000));
+    int qtyTotal = cmd.lines().stream().mapToInt(BundleLine::qty).sum();
+    String now = Instant.now().toString();
+
+    var items = new ArrayList<AttributeValue>();
+    for (BundleLine l : cmd.lines()) {
+      items.add(AttributeValue.fromM(Map.of(
+          "type", s(l.itemType()), "size", s(l.size()), "qty", n(l.qty()))));
+    }
+    ddb.putItem(PutItemRequest.builder().tableName(table).item(Map.ofEntries(
+        Map.entry("PK", s("POINT#" + cmd.pointId())), Map.entry("SK", s("BUNDLE#" + bundleId)),
+        Map.entry("code", s(code)), Map.entry("orgId", s(cmd.orgId())),
+        Map.entry("pointId", s(cmd.pointId())), Map.entry("items", AttributeValue.fromL(items)),
+        Map.entry("qtyTotal", n(qtyTotal)), Map.entry("physicalStatus", s("AT_POINT")),
+        Map.entry("version", n(1)), Map.entry("createdAt", s(now)), Map.entry("updatedAt", s(now)))).build());
+
+    return List.of(new BundleEventPayload(BundleEventPayload.CREATED, bundleId,
+        cmd.orgId(), cmd.pointId(), qtyTotal, 1));
+  }
+
+  public List<BundleEventPayload> voidBundle(String pointId, String bundleId, String reason, int expectedVersion) {
+    var updated = applyVersioned(pointId, bundleId, expectedVersion,
+        "SET physicalStatus = :v, voidReason = :r, updatedAt = :t, version = version + :one",
+        Map.of(":v", s("VOID"), ":r", s(reason), ":t", s(Instant.now().toString()), ":one", n(1)));
+    return List.of(new BundleEventPayload(BundleEventPayload.VOIDED, bundleId,
+        updated.get("orgId").s(), pointId, Integer.parseInt(updated.get("qtyTotal").n()),
+        Integer.parseInt(updated.get("version").n())));
+  }
+
+  public List<BundleEventPayload> adjustBundle(AdjustBundleCommand cmd) {
+    var updated = applyVersioned(cmd.pointId(), cmd.bundleId(), cmd.expectedVersion(),
+        "SET qtyTotal = :q, updatedAt = :t, version = version + :one",
+        Map.of(":q", n(cmd.newQtyTotal()), ":t", s(Instant.now().toString()), ":one", n(1)));
+    return List.of(new BundleEventPayload(BundleEventPayload.ADJUSTED, cmd.bundleId(),
+        updated.get("orgId").s(), cmd.pointId(), Integer.parseInt(updated.get("qtyTotal").n()),
+        Integer.parseInt(updated.get("version").n())));
+  }
+
+  public Map<String, Integer> getStock(String pointId) {
+    var res = ddb.query(QueryRequest.builder().tableName(table)
+        .keyConditionExpression("PK = :p AND begins_with(SK, :b)")
+        .expressionAttributeValues(Map.of(":p", s(InventoryKeys.pointPk(pointId)), ":b", s("BUNDLE#")))
+        .build());
+    var stock = new HashMap<String, Integer>();
+    for (var item : res.items()) {
+      if ("VOID".equals(item.getOrDefault("physicalStatus", s("")).s())) continue;
+      var items = item.get("items");
+      if (items == null) continue;
+      for (var m : items.l()) {
+        String type = m.m().get("type").s();
+        int qty = Integer.parseInt(m.m().get("qty").n());
+        stock.merge(type, qty, Integer::sum);
+      }
+    }
+    return stock;
+  }
+
+  private Map<String, AttributeValue> applyVersioned(String pointId, String bundleId, int expectedVersion,
+      String setExpr, Map<String, AttributeValue> values) {
+    var vals = new HashMap<>(values);
+    vals.put(":ver", n(expectedVersion));
+    try {
+      return ddb.updateItem(UpdateItemRequest.builder().tableName(table)
+          .key(InventoryKeys.bundle(pointId, bundleId))
+          .updateExpression(setExpr)
+          .conditionExpression("version = :ver")
+          .expressionAttributeValues(vals)
+          .returnValues(ReturnValue.ALL_NEW).build()).attributes();
+    } catch (ConditionalCheckFailedException e) {
+      throw new ApiError(409, "STALE_BUNDLE", "Bundle was modified; reload and retry");
+    }
+  }
+}

@@ -10,6 +10,7 @@
     <module>common-java</module>
     <module>runs</module>
     <module>needs</module>
+    <module>inventory</module>
   </modules>
   <properties>
     <maven.compiler.release>21</maven.compiler.release>

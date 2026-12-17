@@ -147,3 +147,7 @@ Running record of what has been built, verified, and deferred. One entry per tas
 
 ### 2026-12-17 — Task 1: BundleEventPayload
 - Added shared `BundleEventPayload` (type/bundleId/orgId/pointId/qtyTotal/version). Reinstalled common-java.
+
+### 2026-12-17 — Task 2: Inventory service
+- New `inventory` module: `InventoryKeys`, `BundleLine`/`CreateBundleCommand`/`AdjustBundleCommand`, `InventoryService` (createBundle→code+qtyTotal+items list; voidBundle/adjustBundle optimistic-locked→409 STALE_BUNDLE; getStock sums per itemType excluding VOID). Emits `BundleEventPayload`s. InventoryTable items per arch §5.1.
+- Verified: InventoryServiceTest 5/5 green.
