@@ -126,3 +126,19 @@ Running record of what has been built, verified, and deferred. One entry per tas
 - Findings: RECEIVED double-applies on redelivery; CHANGED is read-then-write (TOCTOU/lost update). Real for an at-least-once stream consumer; stock accuracy is the product's core (guardrails G2/G3), so fixed now rather than deferred.
 - Fix: added monotonic `version` to `NeedEventPayload` (= the need item's version); `NeedsService` emits it (post=1, update/cancel/receipt bump+return version). `RunsProjector` stores `needVersion` on PLEDGE and guards every non-create update with `attribute_exists AND needVersion < :v` (sets needVersion in the same write). Redelivered/out-of-order events are idempotent no-ops. Matches architecture §8.
 - Verified: `./mvnw test` → 26 tests (new: receivedRedeliveryIsIdempotent, staleChangedIsNoOp).
+
+### 2026-12-17 — Task 7: end-to-end + close-out
+
+## Slice B — DONE (2026-12-17)
+
+**Outcome:** real shelter needs now flow into the claim engine as org-scoped PLEDGE projections, and the claim org-scopes the pledge leg — closing the PLEDGE half of the tenant-isolation finding. Projection is idempotent and version-ordered (stock-accuracy safe).
+
+**Verification:** `cd services && ./mvnw test` → **27 tests, 11 classes, 0 failures.**
+- E2E `NeedToClaimE2ETest`: `NeedsService.postNeeds` → `RunsProjector.apply` (PLEDGE# with orgId) → `ClaimService.claim` → remaining 25→15.
+- Cross-org need claim → 403. RECEIVED redelivery + stale CHANGED → idempotent no-ops.
+
+**Files created:** `services/needs/**` (NeedsKeys, NeedLine, PostNeedsCommand, UpdateNeedCommand, NeedsService + test); `services/runs/.../RunsProjector.java` + test; `NeedToClaimE2ETest`; `common-java/.../NeedEventPayload.java` + shared `LocalDynamo` test-jar; `amplify/stacks/needs-service.ts`; spec + plan docs.
+
+**Security closed this slice:** PLEDGE org-scoping (403 cross-org need); projection idempotency/ordering via needVersion guard.
+
+**Still deferred:** real Streams→EventBridge→Lambda wiring (projector called in-process); VOL org-scoping (needs Org service VOL projection) — add `orgId=:org` to the VOL leg then; mid-route re-evaluation of in-flight runs on NeedChanged (matching/redirect slice); Inventory/ALLOC projection; API/Cognito; open-needs query endpoint.
