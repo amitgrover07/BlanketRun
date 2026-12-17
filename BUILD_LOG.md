@@ -32,3 +32,8 @@ Running record of what has been built, verified, and deferred. One entry per tas
 - Native-lib gotcha RESOLVED: maven-dependency-plugin copied sqlite4java `win32-x64.dll` etc. to `target/native-libs`, surefire sets `sqlite4java.library.path`. No Docker required.
 - Verified: LocalDynamoSmokeTest 1/1 green (server start + put/get, 3.9s).
 - Deferred: nothing new.
+
+### 2026-12-17 — Task 5: ClaimService (atomic claim)
+- Built `ClaimCommand`/`ClaimResult` records, `LeaseScheduler` interface + `NoopLeaseScheduler`, and `ClaimService` — the 4-op `TransactWriteItems` (ALLOC available→claimed; PLEDGE room check; VOL limit; RUN idempotent create) per architecture §6.2. Conflict → ApiError(409, mapped code); missing bundle → 404.
+- Verified: ClaimServiceTest 2/2 green (happy path pledges 10 of bundle, remaining 25→15, activeClaims→1; missing bundle → 404).
+- Deferred: real EventBridge Scheduler impl (NoopLeaseScheduler used); API Gateway handler wrapper.

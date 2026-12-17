@@ -1,0 +1,61 @@
+package org.blanketrun.runs;
+import org.junit.jupiter.api.*;
+import software.amazon.awssdk.services.dynamodb.model.*;
+import java.util.*;
+import static org.blanketrun.common.Av.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+class ClaimServiceTest {
+  static LocalDynamo db;
+  @BeforeAll static void up() { db = LocalDynamo.start(); }
+  @AfterAll static void down() { db.stop(); }
+
+  String table;
+  @BeforeEach void freshTable(TestInfo info) {
+    table = "t_" + Math.abs(info.getDisplayName().hashCode()) + "_" + System.nanoTime();
+    db.createRunsTable(table);
+    seedAlloc("b1", "org1", 10);
+    seedPledge("n1", 25);
+    seedVol("u1", 0, 2);
+  }
+  void seedAlloc(String id, String org, int qty) {
+    db.client().putItem(PutItemRequest.builder().tableName(table).item(new HashMap<>(Map.of(
+      "PK", s("ALLOC#"+id), "SK", s("META"), "status", s("AVAILABLE"),
+      "orgId", s(org), "qtyTotal", n(qty), "version", n(1)))).build());
+  }
+  void seedPledge(String id, int requested) {
+    db.client().putItem(PutItemRequest.builder().tableName(table).item(new HashMap<>(Map.of(
+      "PK", s("PLEDGE#"+id), "SK", s("META"), "status", s("OPEN"),
+      "requested", n(requested), "pledged", n(0), "received", n(0),
+      "remaining", n(requested), "version", n(1)))).build());
+  }
+  void seedVol(String id, int active, int max) {
+    db.client().putItem(PutItemRequest.builder().tableName(table).item(new HashMap<>(Map.of(
+      "PK", s("VOL#"+id), "SK", s("META"), "activeClaims", n(active), "maxClaims", n(max)))).build());
+  }
+  Map<String,AttributeValue> get(Map<String,AttributeValue> key) {
+    return db.client().getItem(GetItemRequest.builder().tableName(table).key(key).consistentRead(true).build()).item();
+  }
+
+  @Test void happyPathClaimsBundleAndPledges() {
+    var sched = new NoopLeaseScheduler();
+    var svc = new ClaimService(db.client(), table, 60, sched);
+    var res = svc.claim(new ClaimCommand("b1", "n1", "u1", "org1", 0));
+
+    assertEquals("CLAIMED", res.state());
+    assertNotNull(res.runId());
+    assertEquals(res.runId(), sched.lastRunId);
+
+    assertEquals("CLAIMED", get(RunsKeys.alloc("b1")).get("status").s());
+    assertEquals("10", get(RunsKeys.pledge("n1")).get("pledged").n());   // full bundle of 10 pledged
+    assertEquals("15", get(RunsKeys.pledge("n1")).get("remaining").n()); // 25 - 10
+    assertEquals("1", get(RunsKeys.vol("u1")).get("activeClaims").n());
+  }
+
+  @Test void missingBundleIs404() {
+    var svc = new ClaimService(db.client(), table, 60, new NoopLeaseScheduler());
+    var ex = assertThrows(org.blanketrun.common.ApiError.class,
+        () -> svc.claim(new ClaimCommand("nope", "n1", "u1", "org1", 0)));
+    assertEquals(404, ex.status);
+  }
+}

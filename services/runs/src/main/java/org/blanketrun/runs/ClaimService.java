@@ -1,0 +1,80 @@
+package org.blanketrun.runs;
+import org.blanketrun.common.ApiError;
+import org.blanketrun.common.PickupCode;
+import org.blanketrun.common.Ulid;
+import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
+import software.amazon.awssdk.services.dynamodb.model.*;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Map;
+import static org.blanketrun.common.Av.*;
+
+public class ClaimService {
+  private final DynamoDbClient ddb;
+  private final String table;
+  private final int leaseMinutes;
+  private final LeaseScheduler scheduler;
+
+  public ClaimService(DynamoDbClient ddb, String table, int leaseMinutes, LeaseScheduler scheduler) {
+    this.ddb = ddb; this.table = table; this.leaseMinutes = leaseMinutes; this.scheduler = scheduler;
+  }
+
+  public ClaimResult claim(ClaimCommand cmd) {
+    var alloc = ddb.getItem(GetItemRequest.builder().tableName(table)
+        .key(RunsKeys.alloc(cmd.bundleId())).consistentRead(true).build()).item();
+    if (alloc == null || alloc.isEmpty()) throw new ApiError(404, "BUNDLE_NOT_FOUND", "Bundle not found");
+    int bundleQty = Integer.parseInt(alloc.get("qtyTotal").n());
+    int want = cmd.qtyMin() > 0 ? cmd.qtyMin() : bundleQty;
+    int pledgeQty = Math.max(1, Math.min(bundleQty, want));
+
+    String runId = "run_" + Ulid.next();
+    Instant now = Instant.now();
+    Instant lease = now.plus(leaseMinutes, ChronoUnit.MINUTES);
+
+    var tx = TransactWriteItemsRequest.builder().transactItems(
+      TransactWriteItem.builder().update(Update.builder().tableName(table)
+        .key(RunsKeys.alloc(cmd.bundleId()))
+        .updateExpression("SET #s = :claimed, runId = :run, #v = #v + :one")
+        .conditionExpression("#s = :available")
+        .expressionAttributeNames(Map.of("#s", "status", "#v", "version"))
+        .expressionAttributeValues(Map.of(":claimed", s("CLAIMED"), ":available", s("AVAILABLE"),
+            ":run", s(runId), ":one", n(1)))
+        .build()).build(),
+      TransactWriteItem.builder().update(Update.builder().tableName(table)
+        .key(RunsKeys.pledge(cmd.needId()))
+        .updateExpression("SET pledged = pledged + :q, remaining = remaining - :q, #v = #v + :one")
+        .conditionExpression("#s = :open AND remaining >= :q")
+        .expressionAttributeNames(Map.of("#s", "status", "#v", "version"))
+        .expressionAttributeValues(Map.of(":q", n(pledgeQty), ":open", s("OPEN"), ":one", n(1)))
+        .build()).build(),
+      TransactWriteItem.builder().update(Update.builder().tableName(table)
+        .key(RunsKeys.vol(cmd.volunteerId()))
+        .updateExpression("SET activeClaims = activeClaims + :one")
+        .conditionExpression("activeClaims < maxClaims")
+        .expressionAttributeValues(Map.of(":one", n(1)))
+        .build()).build(),
+      TransactWriteItem.builder().put(Put.builder().tableName(table)
+        .item(Map.ofEntries(
+          Map.entry("PK", s("RUN#" + runId)), Map.entry("SK", s("META")),
+          Map.entry("orgId", s(cmd.orgId())), Map.entry("volunteerId", s(cmd.volunteerId())),
+          Map.entry("bundleId", s(cmd.bundleId())), Map.entry("needId", s(cmd.needId())),
+          Map.entry("qty", n(pledgeQty)), Map.entry("state", s("CLAIMED")),
+          Map.entry("leaseExpiresAt", s(lease.toString())),
+          Map.entry("pickupCodeHash", s(PickupCode.hash(PickupCode.generate(), runId))),
+          Map.entry("GSI1PK", s("VOL#" + cmd.volunteerId())), Map.entry("GSI1SK", s("CLAIMED#" + now)),
+          Map.entry("GSI2PK", s("NEED#" + cmd.needId())), Map.entry("GSI2SK", s("CLAIMED")),
+          Map.entry("createdAt", s(now.toString())), Map.entry("version", n(1)),
+          Map.entry("lastEvent", s("RunClaimed"))))
+        .conditionExpression("attribute_not_exists(PK)")
+        .build()).build()
+    ).build();
+
+    try {
+      ddb.transactWriteItems(tx);
+    } catch (TransactionCanceledException e) {
+      throw new ApiError(409, ConflictMapper.code(e.cancellationReasons()), "Claim conflict");
+    }
+    scheduler.scheduleExpiry(runId, lease);
+    return new ClaimResult(runId, "CLAIMED", lease.toString());
+  }
+}
