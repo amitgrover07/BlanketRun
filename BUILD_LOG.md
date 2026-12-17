@@ -198,3 +198,21 @@ Running record of what has been built, verified, and deferred. One entry per tas
 - Findings: blind PutItems let a second call overwrite a USER#/POINT#/SHELTER# item → cross-tenant hijack; approveUser hard-coded version=1.
 - Fix: all three writes are now create-only (`attribute_not_exists(PK)` → ApiError 409), so an existing registry/user entry cannot be silently overwritten by another org. Test `duplicateWritesAreRejected` confirms original org preserved.
 - Deferred (explicit): re-approval / re-registration as a distinct UPDATE op — must read-check current orgId, bump version, and the projector must apply maxClaims on higher userVersion. Create-only closes the hijack vector in the meantime.
+
+### 2026-12-17 — Task 6: capstone E2E + close-out
+
+## Slice D — DONE (2026-12-17)
+
+**Outcome:** the Org service + VOL projection complete the event-driven core. All three claim legs (ALLOC bundle, PLEDGE need, VOL volunteer) are now org-scoped and fully projected — the original "scope every resource" tenant-isolation finding is **fully closed**.
+
+**Verification:** `cd services && ./mvnw test` → **46 tests, 17 classes, 0 failures.**
+- Capstone `FullyProjectedClaimE2ETest`: approveUser→VOL, createBundle→ALLOC, postNeeds→PLEDGE, then claim with NOTHING hand-seeded → CLAIMED, remaining 25→15, VOL activeClaims 1.
+- Cross-org volunteer → 403. Org registry writes create-only (hijack rejected).
+
+**Files:** `services/org/**` (OrgKeys, Approve/RegisterPoint/RegisterShelter commands, OrgService + test); `RunsProjector` user overload + `RunsProjectorUserTest`; `FullyProjectedClaimE2ETest`; `common-java/.../UserEventPayload.java`; `amplify/stacks/org-service.ts`; spec + plan.
+
+**Security closed this slice:** VOL org-scoping (final tenant finding); Org registry writes create-only.
+
+**State of the system:** 4 services (Runs, Needs, Inventory, Org) + projector; 4 CDK tables; 46 tests. The claim engine is fully data-driven, tenant-isolated on all legs, idempotent/version-ordered projections.
+
+**Still deferred:** real Streams→EventBridge→Lambda wiring; Cognito + post-confirmation trigger + API Gateway (the "make it callable" slice); re-approval/re-registration update ops (version bump + projector maxClaims update); point/shelter local-copy projections into Inventory/Needs; mid-route re-evaluation (matching/redirect slice); notifications/AppSync; AI services; PWA.
