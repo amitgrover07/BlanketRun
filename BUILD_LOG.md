@@ -306,3 +306,9 @@ Running record of what has been built, verified, and deferred. One entry per tas
 - CDK `notification-service.ts`: NotifTable + Notification Lambda + EventBridge rule on user-facing detail-types. AppSync Events API construct absent in CDK 2.173.2 → wire via CfnApi/upgrade at deploy (noted). Not deployed.
 - Verified: `python -m pytest` → 4 passed; `tsc --noEmit` exit 0.
 - Deferred: AppSync Events API + SigV4 publish; Web Push/VAPID; live channel auth (onSubscribe).
+
+## Slice I — AI Intake (2026-12-17)
+- Python `services/ai-intake/intake.py`: `strip_pii` (phone mask before the model ever sees text), `apply_guardrails` (drop items whose evidence isn't in source = anti-hallucination G11, drop qty > 3×headcount), `parse(text, model_fn)` with an injected model → fully testable without Bedrock. Live `bedrock_model`/`handler` (Converse tool-use) are deferred wrappers.
+- CDK `intake-service.ts`: IntakeTable + Intake Lambda + least-priv Bedrock IAM (India profile + both regional FM ARNs). Not deployed.
+- Verified: `python -m pytest` → 5 passed; `tsc --noEmit` exit 0.
+- Deferred: live Bedrock; 150-case eval harness in CI; aiTrace persistence; human-confirm UI.
