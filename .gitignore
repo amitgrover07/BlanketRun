@@ -1,6 +1,5 @@
 target/
 node_modules/
-.mvn/wrapper/maven-wrapper.jar
 amplify_outputs.json
 cdk.out/
 *.class
