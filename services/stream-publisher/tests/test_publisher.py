@@ -1,0 +1,34 @@
+import json
+from app import record_handler
+
+
+def rec(image):
+    return {"dynamodb": {"NewImage": image}}
+
+
+def test_builds_entry_for_event_write():
+    sink = []
+    img = {"lastEvent": {"S": "NeedPosted"},
+           "lastEventData": {"S": json.dumps({"needId": "need1", "requested": 25})},
+           "orgId": {"S": "org1"}, "createdAt": {"S": "2027-01-01T00:00:00Z"}}
+    record_handler(rec(img), sink, source="blanketrun.needs", bus="bus")
+    assert len(sink) == 1
+    e = sink[0]
+    assert e["DetailType"] == "NeedPosted" and e["Source"] == "blanketrun.needs"
+    d = json.loads(e["Detail"])
+    assert d["orgId"] == "org1" and d["data"]["needId"] == "need1" and d["data"]["requested"] == 25
+
+
+def test_skips_non_event_write():
+    sink = []
+    record_handler(rec({"foo": {"S": "bar"}}), sink, source="s", bus="b")
+    assert sink == []
+
+
+def test_occurred_at_falls_back_to_created_at():
+    sink = []
+    img = {"lastEvent": {"S": "NeedPosted"},
+           "lastEventData": {"S": json.dumps({"needId": "n"})},
+           "createdAt": {"S": "2027-02-02T00:00:00Z"}}
+    record_handler(rec(img), sink, source="s", bus="b")
+    assert json.loads(sink[0]["Detail"])["occurredAt"] == "2027-02-02T00:00:00Z"

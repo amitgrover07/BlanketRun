@@ -256,3 +256,7 @@ Running record of what has been built, verified, and deferred. One entry per tas
 ### 2026-12-17 — Task 1: EventJson + Jackson
 - Added jackson-databind 2.18.2 to common-java; `EventJson.data(payload)` serializes a payload to the `lastEventData` JSON string. Reinstalled common-java.
 - Verified: EventJsonTest 1/1 green.
+
+### 2026-12-17 — Task 2: stream publisher (python)
+- `services/stream-publisher/app.py`: pure `record_handler(record, sink, source, bus)` → EventBridge entry {Source, DetailType=lastEvent, Detail={eventId, occurredAt, orgId, data}}; skips writes without lastEvent. `handler` batches to put_events.
+- Verified: `python -m pytest` → 3 passed (entry build, skip non-event, occurredAt fallback).
