@@ -177,3 +177,7 @@ Running record of what has been built, verified, and deferred. One entry per tas
 
 ### 2026-12-17 — Task 1: UserEventPayload
 - Added shared `UserEventPayload` (type/userId/orgId/maxClaims/version). Reinstalled common-java.
+
+### 2026-12-17 — Task 2: Org service
+- New `org` module: `OrgKeys`, `ApproveUserCommand`/`RegisterPointCommand`/`RegisterShelterCommand`, `OrgService` (approveUser→USER# APPROVED + UserApproved event; registerPoint/registerShelter→registry items). OrgTable per arch §3. Cognito wiring deferred to API/auth slice.
+- Verified: OrgServiceTest 3/3 green.
