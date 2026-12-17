@@ -19,3 +19,10 @@ Running record of what has been built, verified, and deferred. One entry per tas
 - Built `RunsKeys` (ALLOC#/PLEDGE#/VOL#/RUN# composite keys) and `ConflictMapper` (cancellation-reason index → BUNDLE_TAKEN/NEED_FILLED/CLAIM_LIMIT_REACHED/DUPLICATE_RUN/CONFLICT).
 - Verified: ConflictMapperTest 2/2, RunsKeysTest 1/1 green. Note: `-am -Dtest=...` requires `-Dsurefire.failIfNoSpecifiedTests=false` (filter also hits common-java which has no matching test).
 - Deferred: nothing new.
+
+### 2026-12-17 — Security follow-up: PickupCode (automated review, MEDIUM)
+- Finding: 4-digit code (10^4) under plain SHA-256 is brute-forceable.
+- Decision: pickup code is a short-lived in-person OTP (PRD US-34); primary control is server-side rate-limiting + lease TTL at the pickup-validation endpoint (deferred slice), NOT hash strength. Argon2 on a human-typed 4-digit code is the wrong control.
+- Hardened now: documented the model in `PickupCode`; `runId` (ULID, 80 random bits) is the per-record salt (kills precomputation); added constant-time `matches()` for the future endpoint; test covers it.
+- Not exploitable in slice A: nothing validates the code yet (no endpoint). TODO (pickup slice): enforce per-run attempt lockout. Consider ADR-016 when 04-decision-log is on disk.
+- Verified: PickupCodeTest 3/3 green.
