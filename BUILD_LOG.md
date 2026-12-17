@@ -269,3 +269,7 @@ Running record of what has been built, verified, and deferred. One entry per tas
 ### 2026-12-17 — Security follow-up: stream publisher (automated review, 3× MEDIUM)
 - Fixed: (1) silent event loss → handler inspects FailedEntryCount and returns failed records' SequenceNumbers as `batchItemFailures` (poller retries only those); (2) poison batch → entries chunked to EventBridge's 10/call limit; (3) event spoofing → `DetailType` constrained to a server-side allowlist of known event names (unknown `lastEvent` dropped, never forwarded).
 - Verified: publisher pytest 4 passed (added anti-spoof test). orgId still read from the item's authoritative attribute (set only by service code).
+
+### 2026-12-17 — Task 4: ProjectionHandler (event -> projector)
+- `ProjectionHandler.handle(detailType, detailJson)` parses the event `data` (the serialized payload) via Jackson and dispatches to `RunsProjector.apply` for Need/Bundle/User events; unknown type is a no-op. Closes the loop: event JSON -> projection.
+- Verified: ProjectionHandlerTest 3/3 (NeedPosted -> PLEDGE, BundleCreated -> ALLOC, unknown no-op).
