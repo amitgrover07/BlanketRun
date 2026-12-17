@@ -89,3 +89,8 @@ Running record of what has been built, verified, and deferred. One entry per tas
 - PWA frontend + offline outbox — frontend slice.
 - PLEDGE `orgId` for cross-org pledge guard — arrives with the Needs projection slice.
 - Pickup-validation endpoint with per-run attempt lockout — pickup slice (see security follow-up).
+
+### 2026-12-17 — Security follow-up #2 (re-flag): full three-resource org scoping
+- Automated review (2× HIGH): claim transaction org-scopes only ALLOC (bundle), not PLEDGE (need) or VOL (volunteer).
+- Acknowledged, same deferral as above. `PLEDGE#`/`VOL#` are projections owned by the Needs and Org services (future slices) and do not yet carry `orgId`; that schema is undesigned. Enforced control today = bundle-org check (403 on mismatch). Not exploitable in slice A: no API/JWT, `cmd.orgId` is trusted (test-only), single-org dataset.
+- MUST-DO when projections land: add `orgId = :callerOrg` conditionExpression (or pre-check) to the PLEDGE and VOL updates so all three mutated items are validated against the authenticated principal. Tracked here as the acceptance criterion for the Needs/Org projection slice.
