@@ -26,3 +26,9 @@ Running record of what has been built, verified, and deferred. One entry per tas
 - Hardened now: documented the model in `PickupCode`; `runId` (ULID, 80 random bits) is the per-record salt (kills precomputation); added constant-time `matches()` for the future endpoint; test covers it.
 - Not exploitable in slice A: nothing validates the code yet (no endpoint). TODO (pickup slice): enforce per-run attempt lockout. Consider ADR-016 when 04-decision-log is on disk.
 - Verified: PickupCodeTest 3/3 green.
+
+### 2026-12-17 — Task 4: embedded DynamoDB Local harness
+- Built `LocalDynamo` (in-JVM `DynamoDBProxyServer` on a random free port, SDK v2 client, `createRunsTable`) + `LocalDynamoSmokeTest`.
+- Native-lib gotcha RESOLVED: maven-dependency-plugin copied sqlite4java `win32-x64.dll` etc. to `target/native-libs`, surefire sets `sqlite4java.library.path`. No Docker required.
+- Verified: LocalDynamoSmokeTest 1/1 green (server start + put/get, 3.9s).
+- Deferred: nothing new.
