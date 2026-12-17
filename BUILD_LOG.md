@@ -329,3 +329,7 @@ Running record of what has been built, verified, and deferred. One entry per tas
 - Verified: `npx vitest run` → 5 passed (enqueue, ordered replay, applied/rejected, offline retention, double-flush idempotency). `npm run build` → PWA built, JS 78.8 KB gzip (< 300 KB NFR §18).
 - Runs locally: `cd web && npm run dev` (mock sync; swap `makeApi()` for the deployed API).
 - Deferred: Cognito/Amplify auth wiring, live API integration, AppSync live channel subscription, Background Sync API, real icons, full flows (pickup/redirect screens).
+
+### 2026-12-17 — Security follow-up: Cognito client attribute write-scoping (automated review, CRITICAL)
+- Finding: self-signup + a client able to write `custom:orgId`/`custom:status` would let a user set their own tenant → bypass all org scoping (the backend trusts orgId from the JWT).
+- Fix (api-stack.ts): the web client `readAttributes` include orgId/status (token carries them) but `writeAttributes` are email-only. Tenant/approval attributes are set exclusively by the admin approval flow (AdminUpdateUserAttributes). `tsc` exit 0.

@@ -20,7 +20,17 @@ export function buildAuth(stack: Stack) {
   for (const g of ['ADMIN', 'LEAD', 'SHELTER', 'VOLUNTEER']) {
     new cognito.CfnUserPoolGroup(stack, `Group${g}`, { userPoolId: userPool.userPoolId, groupName: g });
   }
-  const client = userPool.addClient('WebClient', { authFlows: { userSrp: true } });
+  // The app may READ orgId/status (so the JWT carries them) but must NEVER write them — otherwise a
+  // self-signed-up user could set their own tenant and defeat all org scoping. Tenant/approval
+  // attributes are set only by the admin approval flow via AdminUpdateUserAttributes (arch §11).
+  const client = userPool.addClient('WebClient', {
+    authFlows: { userSrp: true },
+    readAttributes: new cognito.ClientAttributes()
+      .withStandardAttributes({ email: true })
+      .withCustomAttributes('orgId', 'status'),
+    writeAttributes: new cognito.ClientAttributes()
+      .withStandardAttributes({ email: true }),
+  });
   return { userPool, client };
 }
 
