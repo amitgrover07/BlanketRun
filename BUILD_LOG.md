@@ -190,3 +190,6 @@ Running record of what has been built, verified, and deferred. One entry per tas
 - ClaimService now reads VOL# and rejects cross-org volunteer (403), plus `orgId = :vorg` on the VOL-leg condition. All THREE claim legs (ALLOC, PLEDGE, VOL) are now org-scoped — the original HIGH "scope every resource" finding is fully closed.
 - Updated all VOL seeds (Claim/Expire/Concurrency + both E2E) with orgId; added `crossOrgVolunteerClaimForbidden`.
 - Verified: `./mvnw test` → 44 tests green.
+
+### 2026-12-17 — Task 5: CDK OrgTable (not deployed)
+- `amplify/stacks/org-service.ts`: OrgTable PK/SK + GSI1, streams, TTL, PITR, prod deletion protection. `tsc --noEmit` exit 0. Four service tables now defined in CDK (Runs, Needs, Inventory, Org).
