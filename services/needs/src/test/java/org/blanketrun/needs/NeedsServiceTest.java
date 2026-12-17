@@ -41,6 +41,14 @@ class NeedsServiceTest {
     assertEquals(req, second.get("requestId").s());   // same request groups both needs
   }
 
+  @Test void postWritesOutboxFields() {
+    var out = svc.postNeeds(new PostNeedsCommand("sh1", "org1", "del",
+        List.of(new NeedLine("BLANKET", "ADULT", 25, "TONIGHT"))));
+    var item = getNeed("sh1", out.get(0).needId());
+    assertEquals("NeedPosted", item.get("lastEvent").s());
+    assertTrue(item.get("lastEventData").s().contains("\"requested\":25"), item.get("lastEventData").s());
+  }
+
   @Test void updateChangesRequestedAndBumpsVersion() {
     var posted = svc.postNeeds(new PostNeedsCommand("sh1", "org1", "del",
         List.of(new NeedLine("BLANKET", "ADULT", 25, "TONIGHT"))));

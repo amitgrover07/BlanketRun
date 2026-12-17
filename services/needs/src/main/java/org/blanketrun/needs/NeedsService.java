@@ -1,5 +1,6 @@
 package org.blanketrun.needs;
 import org.blanketrun.common.ApiError;
+import org.blanketrun.common.EventJson;
 import org.blanketrun.common.NeedEventPayload;
 import org.blanketrun.common.Ulid;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
@@ -20,6 +21,9 @@ public class NeedsService {
     var events = new ArrayList<NeedEventPayload>();
     for (NeedLine line : cmd.lines()) {
       String needId = "need_" + Ulid.next();
+      var payload = new NeedEventPayload(NeedEventPayload.POSTED, needId, cmd.shelterId(), cmd.orgId(),
+          line.itemType(), line.requested(), 0, 1);
+      // Transactional outbox: the event fields ride on the same write that changes state (architecture §4).
       ddb.putItem(PutItemRequest.builder().tableName(table).item(Map.ofEntries(
           Map.entry("PK", s("SHELTER#" + cmd.shelterId())), Map.entry("SK", s("NEED#" + needId)),
           Map.entry("requestId", s(requestId)),
@@ -29,9 +33,10 @@ public class NeedsService {
           Map.entry("requested", n(line.requested())), Map.entry("received", n(0)),
           Map.entry("urgency", s(line.urgency())), Map.entry("status", s("OPEN")),
           Map.entry("version", n(1)), Map.entry("createdAt", s(now)), Map.entry("updatedAt", s(now)),
-          Map.entry("source", s("FORM")))).build());
-      events.add(new NeedEventPayload(NeedEventPayload.POSTED, needId, cmd.shelterId(), cmd.orgId(),
-          line.itemType(), line.requested(), 0, 1));
+          Map.entry("source", s("FORM")),
+          Map.entry("lastEvent", s(NeedEventPayload.POSTED)),
+          Map.entry("lastEventData", s(EventJson.data(payload))))).build());
+      events.add(payload);
     }
     return events;
   }

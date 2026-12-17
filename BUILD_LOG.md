@@ -260,3 +260,8 @@ Running record of what has been built, verified, and deferred. One entry per tas
 ### 2026-12-17 — Task 2: stream publisher (python)
 - `services/stream-publisher/app.py`: pure `record_handler(record, sink, source, bus)` → EventBridge entry {Source, DetailType=lastEvent, Detail={eventId, occurredAt, orgId, data}}; skips writes without lastEvent. `handler` batches to put_events.
 - Verified: `python -m pytest` → 3 passed (entry build, skip non-event, occurredAt fallback).
+
+### 2026-12-17 — Task 3: Needs transactional-outbox emission (worked example)
+- `postNeeds` now writes `lastEvent` (NeedPosted) + `lastEventData` (EventJson of the payload) on the same write that creates the need — the stream publisher forwards these.
+- Verified: NeedsServiceTest 6/6 (postWritesOutboxFields asserts both fields).
+- Follow-up (documented): identical emission on updateNeed/cancelNeed/confirmReceipt and in Inventory/Org/Runs mutations (mechanical; receipt also needs an expectedVersion to carry a monotonic event version).
