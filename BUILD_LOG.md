@@ -117,3 +117,7 @@ Running record of what has been built, verified, and deferred. One entry per tas
 - Updated PLEDGE seeds in Claim/Expire/Concurrency tests with orgId; added `crossOrgNeedClaimForbidden`.
 - Verified: `./mvnw test` → 24 tests green.
 - Still deferred: VOL org-scoping (needs the Org service VOL projection).
+
+### 2026-12-17 — Task 6: CDK NeedsTable (not deployed)
+- `amplify/stacks/needs-service.ts`: NeedsTable PK/SK + GSI1 (orgId#cityId#status / urgency#validUntil), streams, TTL, PITR, prod deletion protection.
+- Verified: `npx tsc --noEmit` → exit 0.
