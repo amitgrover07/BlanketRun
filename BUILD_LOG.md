@@ -107,3 +107,7 @@ Running record of what has been built, verified, and deferred. One entry per tas
 ### 2026-12-17 — Task 3: Needs service
 - New `needs` module: `NeedsKeys`, `NeedLine`/`PostNeedsCommand`/`UpdateNeedCommand`, `NeedsService` (postNeeds multi-line→needs w/ shared requestId; updateNeed + optimistic lock→409 STALE_NEED; cancelNeed; confirmReceipt). Each mutation returns typed `NeedEventPayload`s. NeedsTable items carry orgId/cityId (arch §5.2).
 - Verified: NeedsServiceTest 5/5 green.
+
+### 2026-12-17 — Task 4: RunsProjector
+- `RunsProjector.apply(NeedEventPayload)` maintains PLEDGE# in RunsTable: POSTED→create (remaining=requested, orgId, OPEN, idempotent via attribute_not_exists); CHANGED→recompute remaining; RECEIVED→received+=d/remaining-=d; CANCELLED→status. In-process now; Streams→EventBridge wiring deferred.
+- Verified: RunsProjectorTest 5/5 green (incl. idempotent re-post).
