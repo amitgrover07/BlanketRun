@@ -1,4 +1,5 @@
 package org.blanketrun.runs;
+import org.blanketrun.common.BundleEventPayload;
 import org.blanketrun.common.NeedEventPayload;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.*;
@@ -25,6 +26,49 @@ public class RunsProjector {
       case NeedEventPayload.CANCELLED -> cancelled(e);
       default -> { /* unknown event types ignored */ }
     }
+  }
+
+  // ---- Bundle events -> ALLOC# projection ----
+
+  public void apply(BundleEventPayload e) {
+    switch (e.type()) {
+      case BundleEventPayload.CREATED -> bundleCreated(e);
+      case BundleEventPayload.VOIDED -> bundleGuarded(e, "SET #s = :void, bundleVersion = :v",
+          Map.of(":void", s("VOID")), Map.of("#s", "status"));
+      case BundleEventPayload.ADJUSTED -> bundleGuarded(e, "SET qtyTotal = :q, bundleVersion = :v",
+          Map.of(":q", n(e.qtyTotal())), Map.of());
+      default -> { /* ignored */ }
+    }
+  }
+
+  private void bundleCreated(BundleEventPayload e) {
+    try {
+      ddb.putItem(PutItemRequest.builder().tableName(table).item(Map.ofEntries(
+          Map.entry("PK", s("ALLOC#" + e.bundleId())), Map.entry("SK", s("META")),
+          Map.entry("status", s("AVAILABLE")), Map.entry("orgId", s(e.orgId())),
+          Map.entry("pointId", s(e.pointId())), Map.entry("qtyTotal", n(e.qtyTotal())),
+          Map.entry("version", n(1)), Map.entry("bundleVersion", n(e.version()))))
+          .conditionExpression("attribute_not_exists(PK)").build());
+    } catch (ConditionalCheckFailedException idempotent) { /* already projected */ }
+  }
+
+  /** Apply a bundle mutation only when the ALLOC is still AVAILABLE and the event is newer. */
+  private void bundleGuarded(BundleEventPayload e, String setExpr,
+      Map<String, AttributeValue> values, Map<String, String> names) {
+    var vals = new HashMap<>(values);
+    vals.put(":v", n(e.version()));
+    vals.put(":avail", s("AVAILABLE"));
+    var allNames = new HashMap<>(names);
+    allNames.put("#st", "status");
+    try {
+      ddb.updateItem(UpdateItemRequest.builder().tableName(table)
+          .key(RunsKeys.alloc(e.bundleId()))
+          .updateExpression(setExpr)
+          .conditionExpression("attribute_exists(PK) AND #st = :avail AND bundleVersion < :v")
+          .expressionAttributeValues(vals)
+          .expressionAttributeNames(allNames)
+          .build());
+    } catch (ConditionalCheckFailedException staleOrNotAvailable) { /* idempotent no-op */ }
   }
 
   private void posted(NeedEventPayload e) {
