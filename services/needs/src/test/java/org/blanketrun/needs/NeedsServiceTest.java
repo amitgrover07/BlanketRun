@@ -58,6 +58,7 @@ class NeedsServiceTest {
     assertEquals(10, out.get(0).requested());
     assertEquals("10", getNeed("sh1", needId).get("requested").n());
     assertEquals("2", getNeed("sh1", needId).get("version").n());
+    assertEquals("NeedChanged", getNeed("sh1", needId).get("lastEvent").s());   // outbox rewritten
   }
 
   @Test void updateWithStaleVersionIs409() {

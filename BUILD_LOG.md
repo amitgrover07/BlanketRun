@@ -362,3 +362,9 @@ Running record of what has been built, verified, and deferred. One entry per tas
 - Transactional-outbox fields (`lastEvent`/`lastEventData`) now on every CREATE producer so all projections fire from the real stream on deploy: Inventory `createBundle` (BundleCreated), Org `approveUser` (UserApproved), `registerShelter` (ShelterRegistered — consumed by fairness.sql), `registerPoint` (CollectionPointRegistered). Stream-publisher allowlist extended with the two registry events.
 - Verified: Inventory 6/6, Org 5/5, publisher 4/4; Java suite 70 green.
 - Remaining mechanical (documented): outbox on the UPDATE mutations (needs update/cancel/receipt, inventory void/adjust) — they carry a monotonic version, so the cleanest form adds an expectedVersion to confirmReceipt; not done this slice to avoid churning the simulator/test signatures.
+
+## Slice P — Outbox on update mutations (2026-12-18)
+- `lastEvent`/`lastEventData` now rewritten on the UPDATE mutations so their stream records emit the correct event (not a stale create): Needs `updateNeed`→NeedChanged, `cancelNeed`→NeedCancelled; Inventory `voidBundle`→BundleVoided, `adjustBundle`→BundleAdjusted (all version = expectedVersion+1).
+- Stream publisher hardened (security review): skips a record whose `lastEventData` equals the OldImage's — a non-event update can no longer re-emit a stale event. Test added.
+- `confirmReceipt` deliberately NOT given outbox here: receipts are additive/concurrent, so they need per-event idempotency (a unique receipt eventId the projector dedupes on), not the monotonic version guard. Deferred with rationale — a real design item, not mechanical.
+- Verified: Needs 6/6, Inventory 6/6, publisher 5/5; Java suite 70 green; simulator still passes.

@@ -44,18 +44,24 @@ public class InventoryService {
   }
 
   public List<BundleEventPayload> voidBundle(String pointId, String bundleId, String reason, int expectedVersion) {
+    int newVer = expectedVersion + 1;
+    var pre = new BundleEventPayload(BundleEventPayload.VOIDED, bundleId, null, pointId, 0, newVer);
     var updated = applyVersioned(pointId, bundleId, expectedVersion,
-        "SET physicalStatus = :v, voidReason = :r, updatedAt = :t, version = version + :one",
-        Map.of(":v", s("VOID"), ":r", s(reason), ":t", s(Instant.now().toString()), ":one", n(1)));
+        "SET physicalStatus = :v, voidReason = :r, updatedAt = :t, version = version + :one, lastEvent = :le, lastEventData = :led",
+        Map.of(":v", s("VOID"), ":r", s(reason), ":t", s(Instant.now().toString()), ":one", n(1),
+            ":le", s(BundleEventPayload.VOIDED), ":led", s(EventJson.data(pre))));
     return List.of(new BundleEventPayload(BundleEventPayload.VOIDED, bundleId,
         updated.get("orgId").s(), pointId, Integer.parseInt(updated.get("qtyTotal").n()),
         Integer.parseInt(updated.get("version").n())));
   }
 
   public List<BundleEventPayload> adjustBundle(AdjustBundleCommand cmd) {
+    int newVer = cmd.expectedVersion() + 1;
+    var pre = new BundleEventPayload(BundleEventPayload.ADJUSTED, cmd.bundleId(), null, cmd.pointId(), cmd.newQtyTotal(), newVer);
     var updated = applyVersioned(cmd.pointId(), cmd.bundleId(), cmd.expectedVersion(),
-        "SET qtyTotal = :q, updatedAt = :t, version = version + :one",
-        Map.of(":q", n(cmd.newQtyTotal()), ":t", s(Instant.now().toString()), ":one", n(1)));
+        "SET qtyTotal = :q, updatedAt = :t, version = version + :one, lastEvent = :le, lastEventData = :led",
+        Map.of(":q", n(cmd.newQtyTotal()), ":t", s(Instant.now().toString()), ":one", n(1),
+            ":le", s(BundleEventPayload.ADJUSTED), ":led", s(EventJson.data(pre))));
     return List.of(new BundleEventPayload(BundleEventPayload.ADJUSTED, cmd.bundleId(),
         updated.get("orgId").s(), cmd.pointId(), Integer.parseInt(updated.get("qtyTotal").n()),
         Integer.parseInt(updated.get("version").n())));

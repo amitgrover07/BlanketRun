@@ -55,6 +55,7 @@ class InventoryServiceTest {
     var out = svc.voidBundle("p1", bundleId, "DAMAGED", 1);
     assertEquals(BundleEventPayload.VOIDED, out.get(0).type());
     assertEquals("VOID", getBundle("p1", bundleId).get("physicalStatus").s());
+    assertEquals("BundleVoided", getBundle("p1", bundleId).get("lastEvent").s());   // outbox rewritten
   }
 
   @Test void voidWithStaleVersionIs409() {

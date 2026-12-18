@@ -25,6 +25,17 @@ def test_skips_non_event_write():
     assert sink == []
 
 
+def test_skips_when_event_unchanged_from_old_image():
+    sink = []
+    same = {"S": json.dumps({"needId": "n1", "requested": 25})}
+    rec_same = {"dynamodb": {
+        "NewImage": {"lastEvent": {"S": "NeedPosted"}, "lastEventData": same, "orgId": {"S": "org1"}},
+        "OldImage": {"lastEvent": {"S": "NeedPosted"}, "lastEventData": same},
+    }}
+    record_handler(rec_same, sink, source="s", bus="b")
+    assert sink == []   # non-event update must not re-emit the stale event
+
+
 def test_skips_unknown_detail_type_anti_spoof():
     sink = []
     img = {"lastEvent": {"S": "EvilForgedEvent"},

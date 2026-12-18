@@ -42,24 +42,35 @@ public class NeedsService {
   }
 
   public List<NeedEventPayload> updateNeed(UpdateNeedCommand cmd) {
+    int newVer = cmd.expectedVersion() + 1;
+    var pre = new NeedEventPayload(NeedEventPayload.CHANGED, cmd.needId(), cmd.shelterId(),
+        null, null, cmd.requested(), 0, newVer);
     var updated = applyVersioned(cmd.shelterId(), cmd.needId(), cmd.expectedVersion(),
-        "SET requested = :r, updatedAt = :t, version = version + :one",
-        Map.of(":r", n(cmd.requested()), ":t", s(Instant.now().toString()), ":one", n(1)), Map.of());
+        "SET requested = :r, updatedAt = :t, version = version + :one, lastEvent = :le, lastEventData = :led",
+        Map.of(":r", n(cmd.requested()), ":t", s(Instant.now().toString()), ":one", n(1),
+            ":le", s(NeedEventPayload.CHANGED), ":led", s(EventJson.data(pre))), Map.of());
     return List.of(new NeedEventPayload(NeedEventPayload.CHANGED, cmd.needId(),
         cmd.shelterId(), updated.get("orgId").s(), updated.get("itemType").s(), cmd.requested(), 0,
         Integer.parseInt(updated.get("version").n())));
   }
 
   public List<NeedEventPayload> cancelNeed(String shelterId, String needId, int expectedVersion) {
+    int newVer = expectedVersion + 1;
+    var pre = new NeedEventPayload(NeedEventPayload.CANCELLED, needId, shelterId, null, null, 0, 0, newVer);
     var updated = applyVersioned(shelterId, needId, expectedVersion,
-        "SET #s = :c, updatedAt = :t, version = version + :one",
-        Map.of(":c", s("CANCELLED"), ":t", s(Instant.now().toString()), ":one", n(1)),
+        "SET #s = :c, updatedAt = :t, version = version + :one, lastEvent = :le, lastEventData = :led",
+        Map.of(":c", s("CANCELLED"), ":t", s(Instant.now().toString()), ":one", n(1),
+            ":le", s(NeedEventPayload.CANCELLED), ":led", s(EventJson.data(pre))),
         Map.of("#s", "status"));
     return List.of(new NeedEventPayload(NeedEventPayload.CANCELLED, needId,
         shelterId, updated.get("orgId").s(), updated.get("itemType").s(), 0, 0,
         Integer.parseInt(updated.get("version").n())));
   }
 
+  // Receipts are additive and concurrent (several volunteers may deliver to one need), so this is
+  // NOT optimistic-locked on a guessed version. Transactional-outbox emission for receipts is
+  // deferred: it needs per-EVENT idempotency (a unique receipt eventId the projector dedupes on),
+  // not the monotonic item-version guard used by the other projections. Tracked in BUILD_LOG.
   public List<NeedEventPayload> confirmReceipt(String shelterId, String needId, int qty) {
     var res = ddb.updateItem(UpdateItemRequest.builder().tableName(table)
         .key(NeedsKeys.need(shelterId, needId))

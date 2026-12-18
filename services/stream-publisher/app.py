@@ -32,9 +32,15 @@ def _v(av):
 
 def record_handler(record, sink, source, bus):
     """Append one EventBridge entry per event-carrying stream record. No AWS calls."""
-    img = record.get("dynamodb", {}).get("NewImage") or {}
+    dynamo = record.get("dynamodb", {})
+    img = dynamo.get("NewImage") or {}
     if "lastEvent" not in img:
         return  # not an event-carrying write
+    # Skip writes that did not change the event (e.g. a mutation that left lastEventData untouched):
+    # otherwise a non-event update would re-emit the previous, stale event.
+    old = dynamo.get("OldImage") or {}
+    if "lastEventData" in old and _v(old.get("lastEventData")) == _v(img.get("lastEventData")):
+        return
     detail_type = _v(img["lastEvent"])
     if detail_type not in ALLOWED_DETAIL_TYPES:
         return  # anti-spoofing: never forward an unknown event name
