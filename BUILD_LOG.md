@@ -435,3 +435,11 @@ Acknowledged, NOT changed this pass (justified):
 - Commands gained a `cityId` field with a backward-compatible auxiliary constructor (defaults "del"), so all ~38 existing call sites compile unchanged; only the handlers (Claim/Inventory/Needs) set the real token city.
 - Persisted on RUN/BUNDLE/USER/POINT/SHELTER items (top-level attr the publisher envelope reads) + added to CollectionPointRegistered/ShelterRegistered event data. Every event family now carries cityId, not just Needs.
 - Verified: Java 93 (+cityId persistence test), publisher 7 (+cityId forward test) green.
+
+## Deploy wiring — Slice U: foundation (2026-12-18)
+- `ProjectionLambda` (runs): EventBridge target that unwraps `{detail-type, detail}` → `ProjectionHandler.handle`. Unit-tested against embedded DynamoDB Local.
+- `forecast.handler` (nightly: Open-Meteo → ForecastTable → ForecastUpdated) and `notification/app.py` (route + throttle + AppSync SigV4 publish) entrypoints added — live parts `# pragma: no cover`, pure logic still unit-tested.
+- `requirements.txt` for all 5 Python services (boto3 is runtime-provided; notification adds pywebpush).
+- `events-stack.ts` fixes: per-env bus name (`blanketrun-<addr>`), `RUNS_TABLE` env + `grantReadWriteData` on the projector (was missing), `ProjectionLambda` handler now exists.
+- Verified: Java 94 (ProjectionLambdaTest), notification 4; `tsc --noEmit` exit 0. NOT deployed (needs AWS).
+- Next: backend.ts assembly + auth/resource.ts (needs @aws-amplify/backend), api-stack remaining routes + live aliases, AppSync/Scheduler/Firehose/SSM stacks, observability email+EMF.

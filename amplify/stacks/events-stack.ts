@@ -9,8 +9,12 @@ import * as sqs from 'aws-cdk-lib/aws-sqs';
 // The event backbone (ADR-015, architecture §4/§8): each table's stream -> a generic Python
 // stream-publisher Lambda -> the `blanketrun` EventBridge bus -> a Java projector Lambda.
 // Written for deployment; NOT deployed in the local slices.
-export function buildEventBackbone(stack: Stack, tables: ddb.TableV2[]) {
-  const bus = new events.EventBus(stack, 'BlanketRunBus', { eventBusName: 'blanketrun' });
+export function buildEventBackbone(stack: Stack, deps: { tables: ddb.TableV2[]; runsTable: ddb.TableV2 }) {
+  const { tables, runsTable } = deps;
+  // Per-env bus name so dev/prod/sandbox in the same account never collide.
+  const bus = new events.EventBus(stack, 'BlanketRunBus', {
+    eventBusName: `blanketrun-${stack.node.addr.slice(0, 8)}`,
+  });
   bus.archive('BusArchive', {
     eventPattern: { source: events.Match.prefix('blanketrun.') },
     retention: Duration.days(365),
@@ -30,7 +34,9 @@ export function buildEventBackbone(stack: Stack, tables: ddb.TableV2[]) {
     timeout: Duration.seconds(15),
     handler: 'org.blanketrun.runs.ProjectionLambda::handleRequest',
     code: lambda.Code.fromAsset('services/runs/target/runs-service.jar'),
+    environment: { RUNS_TABLE: runsTable.tableName },
   });
+  runsTable.grantReadWriteData(projector);   // the projector writes ALLOC/PLEDGE/VOL into RunsTable
 
   tables.forEach((table, i) => {
     const source = `blanketrun.${table.node.id.replace(/Table$/, '').toLowerCase()}`;

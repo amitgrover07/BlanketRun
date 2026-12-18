@@ -1,0 +1,2 @@
+# boto3/botocore provided by the Lambda runtime.
+pywebpush==2.0.0   # Web Push (VAPID) — deferred wiring
