@@ -350,3 +350,10 @@ Running record of what has been built, verified, and deferred. One entry per tas
 - Result (seed 42): WVWD 240; double-claims 0 (G1); wasted-trip rate 3.7% (< 10% G6); fairness 0.93x (>= 0.9 G4).
 - Verified: SimulatorTest asserts G1=0, WVWD>0, wasted<=10%; Java suite 68 green.
 - Deferred: geo/distance + the Python matching scorer in the loop; richer demand model; CSV export.
+
+## Slice N — Observability dashboard + analytics + deploy runbook (2026-12-18)
+- Dashboard decision: AWS-native, not a custom app. CloudWatch for system health + guardrails; Athena for the North Star.
+- `amplify/stacks/observability-stack.ts`: CloudWatch dashboard **BlanketRun-Guardrails** (claim p95, 5xx %, claim success/conflict, integrity, DLQ, alert latency) + alarms (G1/G13/G14/DLQ) → SNS. tsc clean. Not deployed.
+- `analytics/athena/`: event-lake table DDL + `wvwd.sql` (North Star: received vs open need ≤48h) + `fairness.sql` (G4 underserved vs overall fill).
+- `docs/DEPLOY-RUNBOOK.md`: ordered AWS deploy checklist (account → live) with the exact "mechanical bucket" gaps listed.
+- Custom-metric emission (Powertools EMF) is the one runtime wiring the dashboard needs — documented as a deploy gap.
