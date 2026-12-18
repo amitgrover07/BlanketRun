@@ -1,0 +1,57 @@
+package org.blanketrun.runs;
+import org.blanketrun.common.ApiError;
+import org.blanketrun.common.EventJson;
+import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
+import software.amazon.awssdk.services.dynamodb.model.*;
+import java.util.Map;
+import static org.blanketrun.common.Av.*;
+
+/** Run lifecycle: volunteer releases a CLAIMED run (US-33). Frees the bundle + pledge. Owner-authorized. */
+public class ReleaseService {
+  private final DynamoDbClient ddb;
+  private final String table;
+  public ReleaseService(DynamoDbClient ddb, String table) { this.ddb = ddb; this.table = table; }
+
+  public void release(String actorId, String runId) {
+    var run = ddb.getItem(GetItemRequest.builder().tableName(table)
+        .key(RunsKeys.run(runId)).consistentRead(true).build()).item();
+    if (run == null || run.isEmpty()) throw new ApiError(404, "RUN_NOT_FOUND", "Run not found");
+    if (!run.get("volunteerId").s().equals(actorId)) throw new ApiError(403, "FORBIDDEN", "Not your run");
+    String bundleId = run.get("bundleId").s();
+    String needId = run.get("needId").s();
+    String volId = run.get("volunteerId").s();
+    int qty = Integer.parseInt(run.get("qty").n());
+    String data = EventJson.data(Map.of("runId", runId, "bundleId", bundleId, "needId", needId));
+
+    var tx = TransactWriteItemsRequest.builder().transactItems(
+      TransactWriteItem.builder().update(Update.builder().tableName(table)
+        .key(RunsKeys.run(runId))
+        .updateExpression("SET #st = :rel, version = version + :one, lastEvent = :le, lastEventData = :led")
+        .conditionExpression("#st = :claimed")
+        .expressionAttributeNames(Map.of("#st", "state"))
+        .expressionAttributeValues(Map.of(":rel", s("RELEASED"), ":claimed", s("CLAIMED"),
+            ":one", n(1), ":le", s("RunReleased"), ":led", s(data)))
+        .build()).build(),
+      TransactWriteItem.builder().update(Update.builder().tableName(table)
+        .key(RunsKeys.alloc(bundleId))
+        .updateExpression("SET #s = :available REMOVE runId")
+        .conditionExpression("runId = :runId")
+        .expressionAttributeNames(Map.of("#s", "status"))
+        .expressionAttributeValues(Map.of(":available", s("AVAILABLE"), ":runId", s(runId)))
+        .build()).build(),
+      TransactWriteItem.builder().update(Update.builder().tableName(table)
+        .key(RunsKeys.pledge(needId))
+        .updateExpression("SET pledged = pledged - :q, remaining = remaining + :q")
+        .expressionAttributeValues(Map.of(":q", n(qty)))
+        .build()).build(),
+      TransactWriteItem.builder().update(Update.builder().tableName(table)
+        .key(RunsKeys.vol(volId))
+        .updateExpression("SET activeClaims = activeClaims - :one")
+        .expressionAttributeValues(Map.of(":one", n(1)))
+        .build()).build()
+    ).build();
+
+    try { ddb.transactWriteItems(tx); }
+    catch (TransactionCanceledException e) { throw new ApiError(409, "NOT_RELEASABLE", "Run is not in CLAIMED state"); }
+  }
+}

@@ -373,3 +373,11 @@ Running record of what has been built, verified, and deferred. One entry per tas
 - Cloned the ClaimLambda adapter pattern across roles: `NeedsLambda` (POST /needs, SHELTER), `InventoryLambda` (POST bundles, LEAD), `RedirectLambda` (POST /runs/{runId}/redirect, VOLUNTEER). Each: JWT claims → orgId/actor (never body), role gate, service call, ApiError → problem+json.
 - Verified: NeedsLambdaTest, InventoryLambdaTest, RedirectLambdaTest (201 + 403 per role); Java suite 76 green.
 - Remaining handlers (same clone, lower value): runs pickup/delivery/release/mine, intake parse, match suggestions. API-stack currently routes only /runs/claims; add routes + these at deploy.
+
+## Slice R — Run lifecycle (pickup / deliver / release) (2026-12-18)
+- Completed the run state machine (PRD §14.2, US-33/34/35): `PickupService` (CLAIMED→PICKED_UP), `DeliveryService` (PICKED_UP→DELIVERED, ALLOC→DONE, volunteer freed; owner-authorized), `ReleaseService` (CLAIMED→RELEASED, bundle+pledge restored; owner-authorized). All emit outbox events (RunPickedUp/Delivered/Released).
+- Verified: RunLifecycleTest 5/5 (full lifecycle + non-owner 403 on deliver/release + pickup-state guard); Java suite 81 green.
+
+### 2026-12-18 — Security follow-up: handler validation + IDOR note (automated review, 2 HIGH + 2 MEDIUM)
+- Input validation added to NeedsLambda/InventoryLambda: itemType enum, urgency enum, qty/requested in [1,1000], non-empty bounded lines → 400 on bad input (closes the MEDIUM findings).
+- HIGH cross-tenant IDOR (body shelterId/pointId could reference another org): mitigated now (orgId stamped from the token, so nothing cross-org is claimable); full ownership check requires the Needs/Inventory shelter/point **local-copy projection** — documented as that slice's acceptance criterion.

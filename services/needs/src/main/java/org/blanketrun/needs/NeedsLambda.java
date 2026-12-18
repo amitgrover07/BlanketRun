@@ -17,6 +17,18 @@ public class NeedsLambda implements RequestHandler<APIGatewayProxyRequestEvent, 
 
   record Body(String shelterId, String itemType, String size, int requested, String urgency) {}
 
+  private static final java.util.Set<String> ITEMS =
+      java.util.Set.of("BLANKET", "JACKET", "SWEATER", "SHAWL", "SOCKS", "CAP", "MAT", "GLOVES");
+  private static final java.util.Set<String> URGENCY = java.util.Set.of("TONIGHT", "48H", "WEEK");
+
+  private static void validate(Body b) {
+    if (b == null || b.shelterId() == null || b.shelterId().isBlank())
+      throw new ApiError(400, "BAD_REQUEST", "shelterId required");
+    if (!ITEMS.contains(b.itemType())) throw new ApiError(400, "BAD_REQUEST", "unknown itemType");
+    if (!URGENCY.contains(b.urgency())) throw new ApiError(400, "BAD_REQUEST", "bad urgency");
+    if (b.requested() < 1 || b.requested() > 1000) throw new ApiError(400, "BAD_REQUEST", "requested out of range");
+  }
+
   public NeedsLambda(NeedsService service) { this.service = service; }
   public NeedsLambda() {
     this.service = new NeedsService(
@@ -32,6 +44,9 @@ public class NeedsLambda implements RequestHandler<APIGatewayProxyRequestEvent, 
       String orgId = Auth.orgId(claims);
       String cityId = String.valueOf(claims.getOrDefault("custom:cityId", "del"));
       Body b = JSON.readValue(req.getBody(), Body.class);
+      validate(b);
+      // NOTE: cross-tenant IDOR guard (verify shelterId belongs to orgId) requires the Needs
+      // shelter local-copy projection (deferred); orgId is stamped from the token meanwhile.
       var events = service.postNeeds(new PostNeedsCommand(b.shelterId(), orgId, cityId,
           List.of(new NeedLine(b.itemType(), b.size(), b.requested(), b.urgency()))));
       return Http.json(201, Map.of("needIds", events.stream().map(NeedEventPayload::needId).toList()));
