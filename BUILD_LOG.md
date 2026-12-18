@@ -450,3 +450,9 @@ Acknowledged, NOT changed this pass (justified):
 - Bumped `aws-cdk-lib` 2.173.2 → 2.189.1 (Amplify peer requirement; also unblocks the AppSync `EventApi` construct for a follow-up). Added `@aws-amplify/backend` + `backend-cli`; `"type": "module"`; tsconfig → ESNext/bundler.
 - Verified: `npx tsc --noEmit` exit 0 across backend.ts + auth + all stacks (against real Amplify + CDK 2.189). NOT synthesized/deployed (needs AWS account + `ampx sandbox` bootstrap).
 - Remaining deploy work: api-stack remaining routes + live aliases + idempotency/scheduler wiring; real AppSync EventApi (now available); Scheduler LeaseGroup; Firehose→S3 + Athena flatten; SSM params; observability email subscription + EMF metric emission.
+
+### 2026-12-18 — Security follow-up: Amplify auth hardening (automated review, HIGH + 2 MEDIUM)
+- HIGH tenant tampering (reopened on the Amplify path): `backend.ts` now sets `cfnUserPoolClient.writeAttributes = ['email']` so the app client cannot write custom:orgId/cityId/status (only the admin flow sets them). auth/resource.ts comment corrected.
+- MEDIUM approval ignored: added `Auth.requireApproved(claims)` (403 NOT_APPROVED unless custom:status == APPROVED), wired into all 7 HTTP handlers. Tests gated with APPROVED; unapproved→403 proof tests added (ClaimLambda + HttpAuthTest).
+- MEDIUM ADMIN MFA: comment corrected — enforcement is DEFERRED to a pre-token-generation trigger (REQUIRED mode rejected: would force MFA on volunteers). Don't ship ADMIN routes before it.
+- Verified: Java 96, tsc 0.

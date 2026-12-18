@@ -37,7 +37,7 @@ class RedirectLambdaTest {
 
   @Test void ownerRedirects200() {
     var r = lambda.handleRequest(req(
-        Map.of("sub", "u1", "custom:orgId", "org1", "cognito:groups", "VOLUNTEER"),
+        Map.of("sub", "u1", "custom:orgId", "org1", "custom:status", "APPROVED", "cognito:groups", "VOLUNTEER"),
         "r1", "{\"newNeedId\":\"n2\",\"qtyMin\":0}"), null);
     assertEquals(200, r.getStatusCode());
     assertTrue(r.getBody().contains("REDIRECTED"));
@@ -45,7 +45,7 @@ class RedirectLambdaTest {
 
   @Test void nonOwner403() {
     var r = lambda.handleRequest(req(
-        Map.of("sub", "u2", "custom:orgId", "org1", "cognito:groups", "VOLUNTEER"),
+        Map.of("sub", "u2", "custom:orgId", "org1", "custom:status", "APPROVED", "cognito:groups", "VOLUNTEER"),
         "r1", "{\"newNeedId\":\"n2\",\"qtyMin\":0}"), null);
     assertEquals(403, r.getStatusCode());
   }

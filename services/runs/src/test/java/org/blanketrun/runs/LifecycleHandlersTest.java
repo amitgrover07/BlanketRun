@@ -26,7 +26,7 @@ class LifecycleHandlersTest {
   }
   static APIGatewayProxyRequestEvent req(String group, String runId) {
     var ctx = new APIGatewayProxyRequestEvent.ProxyRequestContext();
-    ctx.setAuthorizer(Map.of("claims", Map.of("sub", "u1", "custom:orgId", "org1", "cognito:groups", group)));
+    ctx.setAuthorizer(Map.of("claims", Map.of("sub", "u1", "custom:orgId", "org1", "custom:status", "APPROVED", "cognito:groups", group)));
     return new APIGatewayProxyRequestEvent().withRequestContext(ctx).withPathParameters(Map.of("runId", runId));
   }
   String claim() {

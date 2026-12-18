@@ -41,6 +41,7 @@ public class NeedsLambda implements RequestHandler<APIGatewayProxyRequestEvent, 
     try {
       var claims = Auth.claims(req);
       Auth.requireGroup(claims, "SHELTER");
+      Auth.requireApproved(claims);
       String orgId = Auth.orgId(claims);
       String cityId = Auth.cityId(claims);
       Body b = JSON.readValue(req.getBody(), Body.class);

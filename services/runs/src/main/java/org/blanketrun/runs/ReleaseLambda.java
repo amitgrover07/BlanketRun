@@ -21,6 +21,7 @@ public class ReleaseLambda implements RequestHandler<APIGatewayProxyRequestEvent
     try {
       var claims = Auth.claims(req);
       Auth.requireGroup(claims, "VOLUNTEER");
+      Auth.requireApproved(claims);
       String runId = Handlers.pathRunId(req);
       service.release(Auth.sub(claims), runId);
       return Http.json(200, Map.of("runId", runId, "state", "RELEASED"));

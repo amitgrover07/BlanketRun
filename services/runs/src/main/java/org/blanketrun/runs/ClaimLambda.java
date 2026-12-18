@@ -31,6 +31,7 @@ public class ClaimLambda implements RequestHandler<APIGatewayProxyRequestEvent, 
     try {
       var claims = Auth.claims(req);
       Auth.requireGroup(claims, "VOLUNTEER");
+      Auth.requireApproved(claims);
       String userId = Auth.sub(claims);
       String orgId = Auth.orgId(claims);
       Body b = JSON.readValue(req.getBody(), Body.class);

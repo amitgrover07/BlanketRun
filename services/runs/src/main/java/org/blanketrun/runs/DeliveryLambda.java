@@ -21,6 +21,7 @@ public class DeliveryLambda implements RequestHandler<APIGatewayProxyRequestEven
     try {
       var claims = Auth.claims(req);
       Auth.requireGroup(claims, "VOLUNTEER");
+      Auth.requireApproved(claims);
       String runId = Handlers.pathRunId(req);
       service.deliver(Auth.sub(claims), runId);
       return Http.json(200, Map.of("runId", runId, "state", "DELIVERED"));

@@ -28,6 +28,7 @@ public class RedirectLambda implements RequestHandler<APIGatewayProxyRequestEven
     try {
       var claims = Auth.claims(req);
       Auth.requireGroup(claims, "VOLUNTEER");
+      Auth.requireApproved(claims);
       String actorId = Auth.sub(claims);
       String orgId = Auth.orgId(claims);
       String runId = req.getPathParameters() != null ? req.getPathParameters().get("runId") : null;

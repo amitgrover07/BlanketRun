@@ -26,6 +26,7 @@ public class PickupLambda implements RequestHandler<APIGatewayProxyRequestEvent,
     try {
       var claims = Auth.claims(req);
       Auth.requireGroup(claims, "LEAD");   // LEAD-only until code verification exists
+      Auth.requireApproved(claims);
       String runId = Handlers.pathRunId(req);
       service.pickup(Auth.sub(claims), Auth.orgId(claims), true, runId);
       return Http.json(200, Map.of("runId", runId, "state", "PICKED_UP"));

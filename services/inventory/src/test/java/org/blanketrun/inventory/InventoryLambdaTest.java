@@ -25,7 +25,7 @@ class InventoryLambdaTest {
 
   @Test void leadCreatesBundle201() {
     var r = lambda.handleRequest(req(
-        Map.of("sub", "l1", "custom:orgId", "org1", "cognito:groups", "LEAD"),
+        Map.of("sub", "l1", "custom:orgId", "org1", "custom:status", "APPROVED", "cognito:groups", "LEAD"),
         "{\"pointId\":\"p1\",\"pointCode\":\"LN\",\"lines\":[{\"itemType\":\"BLANKET\",\"size\":\"ADULT\",\"qty\":10}]}"), null);
     assertEquals(201, r.getStatusCode());
     assertTrue(r.getBody().contains("bundleId"));
@@ -34,21 +34,21 @@ class InventoryLambdaTest {
   @Test void crossOrgPointIs403() {
     svc.applyPointRegistered("p2", "org2", "Other org point", "XX");
     var r = lambda.handleRequest(req(
-        Map.of("sub", "l1", "custom:orgId", "org1", "cognito:groups", "LEAD"),
+        Map.of("sub", "l1", "custom:orgId", "org1", "custom:status", "APPROVED", "cognito:groups", "LEAD"),
         "{\"pointId\":\"p2\",\"pointCode\":\"LN\",\"lines\":[{\"itemType\":\"BLANKET\",\"size\":\"ADULT\",\"qty\":10}]}"), null);
     assertEquals(403, r.getStatusCode());
   }
 
   @Test void unknownPointIs404() {
     var r = lambda.handleRequest(req(
-        Map.of("sub", "l1", "custom:orgId", "org1", "cognito:groups", "LEAD"),
+        Map.of("sub", "l1", "custom:orgId", "org1", "custom:status", "APPROVED", "cognito:groups", "LEAD"),
         "{\"pointId\":\"nope\",\"pointCode\":\"LN\",\"lines\":[{\"itemType\":\"BLANKET\",\"size\":\"ADULT\",\"qty\":10}]}"), null);
     assertEquals(404, r.getStatusCode());
   }
 
   @Test void nonLeadIs403() {
     var r = lambda.handleRequest(req(
-        Map.of("sub", "l1", "custom:orgId", "org1", "cognito:groups", "VOLUNTEER"),
+        Map.of("sub", "l1", "custom:orgId", "org1", "custom:status", "APPROVED", "cognito:groups", "VOLUNTEER"),
         "{\"pointId\":\"p1\",\"pointCode\":\"LN\",\"lines\":[{\"itemType\":\"BLANKET\",\"size\":\"ADULT\",\"qty\":10}]}"), null);
     assertEquals(403, r.getStatusCode());
   }

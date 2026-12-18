@@ -35,22 +35,29 @@ class ClaimLambdaTest {
 
   @Test void volunteerClaimReturns201() {
     var r = lambda.handleRequest(req(
-        Map.of("sub", "u1", "custom:orgId", "org1", "cognito:groups", "VOLUNTEER"),
+        Map.of("sub", "u1", "custom:orgId", "org1", "custom:status", "APPROVED", "cognito:groups", "VOLUNTEER"),
         "{\"bundleId\":\"b1\",\"needId\":\"n1\",\"qtyMin\":0}"), null);
     assertEquals(201, r.getStatusCode());
     assertTrue(r.getBody().contains("CLAIMED"));
   }
 
+  @Test void unapprovedVolunteerIs403() {
+    var r = lambda.handleRequest(req(
+        Map.of("sub", "u1", "custom:orgId", "org1", "custom:status", "PENDING", "cognito:groups", "VOLUNTEER"),
+        "{\"bundleId\":\"b1\",\"needId\":\"n1\",\"qtyMin\":0}"), null);
+    assertEquals(403, r.getStatusCode());
+  }
+
   @Test void nonVolunteerIs403() {
     var r = lambda.handleRequest(req(
-        Map.of("sub", "u1", "custom:orgId", "org1", "cognito:groups", "SHELTER"),
+        Map.of("sub", "u1", "custom:orgId", "org1", "custom:status", "APPROVED", "cognito:groups", "SHELTER"),
         "{\"bundleId\":\"b1\",\"needId\":\"n1\",\"qtyMin\":0}"), null);
     assertEquals(403, r.getStatusCode());
   }
 
   @Test void secondClaimReturns409BundleTaken() {
     String body = "{\"bundleId\":\"b1\",\"needId\":\"n1\",\"qtyMin\":0}";
-    var claims = Map.<String,Object>of("sub", "u1", "custom:orgId", "org1", "cognito:groups", "VOLUNTEER");
+    var claims = Map.<String,Object>of("sub", "u1", "custom:orgId", "org1", "custom:status", "APPROVED", "cognito:groups", "VOLUNTEER");
     assertEquals(201, lambda.handleRequest(req(claims, body), null).getStatusCode());
     var r2 = lambda.handleRequest(req(claims, body), null);
     assertEquals(409, r2.getStatusCode());

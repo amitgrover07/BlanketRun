@@ -42,6 +42,13 @@ public final class Auth {
     throw new ApiError(403, "FORBIDDEN", "Requires one of the allowed roles");
   }
 
+  /** Deny unless the account is APPROVED (admin approval flow sets custom:status). */
+  public static void requireApproved(Map<String, Object> claims) {
+    Object st = claims.get("custom:status");
+    if (st == null || !"APPROVED".equals(st.toString()))
+      throw new ApiError(403, "NOT_APPROVED", "Account is not approved");
+  }
+
   private static String str(Map<String, Object> claims, String key) {
     Object v = claims.get(key);
     if (v == null) throw new ApiError(401, "UNAUTHENTICATED", "Missing claim " + key);

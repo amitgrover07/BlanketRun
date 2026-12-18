@@ -25,7 +25,7 @@ class NeedsLambdaTest {
 
   @Test void shelterPostsNeed201() {
     var r = lambda.handleRequest(req(
-        Map.of("sub", "c1", "custom:orgId", "org1", "cognito:groups", "SHELTER"),
+        Map.of("sub", "c1", "custom:orgId", "org1", "custom:status", "APPROVED", "cognito:groups", "SHELTER"),
         "{\"shelterId\":\"s1\",\"itemType\":\"BLANKET\",\"size\":\"ADULT\",\"requested\":25,\"urgency\":\"TONIGHT\"}"), null);
     assertEquals(201, r.getStatusCode());
     assertTrue(r.getBody().contains("needIds"));
@@ -34,28 +34,28 @@ class NeedsLambdaTest {
   @Test void crossOrgShelterIs403() {
     svc.applyShelterRegistered("s2", "org2", "MEN", "Other org shelter");
     var r = lambda.handleRequest(req(
-        Map.of("sub", "c1", "custom:orgId", "org1", "cognito:groups", "SHELTER"),
+        Map.of("sub", "c1", "custom:orgId", "org1", "custom:status", "APPROVED", "cognito:groups", "SHELTER"),
         "{\"shelterId\":\"s2\",\"itemType\":\"BLANKET\",\"size\":\"ADULT\",\"requested\":25,\"urgency\":\"TONIGHT\"}"), null);
     assertEquals(403, r.getStatusCode());
   }
 
   @Test void unknownShelterIs404() {
     var r = lambda.handleRequest(req(
-        Map.of("sub", "c1", "custom:orgId", "org1", "cognito:groups", "SHELTER"),
+        Map.of("sub", "c1", "custom:orgId", "org1", "custom:status", "APPROVED", "cognito:groups", "SHELTER"),
         "{\"shelterId\":\"nope\",\"itemType\":\"BLANKET\",\"size\":\"ADULT\",\"requested\":25,\"urgency\":\"TONIGHT\"}"), null);
     assertEquals(404, r.getStatusCode());
   }
 
   @Test void badInputIs400() {
     var r = lambda.handleRequest(req(
-        Map.of("sub", "c1", "custom:orgId", "org1", "cognito:groups", "SHELTER"),
+        Map.of("sub", "c1", "custom:orgId", "org1", "custom:status", "APPROVED", "cognito:groups", "SHELTER"),
         "{\"shelterId\":\"s1\",\"itemType\":\"ROCKET\",\"size\":\"ADULT\",\"requested\":25,\"urgency\":\"TONIGHT\"}"), null);
     assertEquals(400, r.getStatusCode());
   }
 
   @Test void nonShelterIs403() {
     var r = lambda.handleRequest(req(
-        Map.of("sub", "c1", "custom:orgId", "org1", "cognito:groups", "VOLUNTEER"),
+        Map.of("sub", "c1", "custom:orgId", "org1", "custom:status", "APPROVED", "cognito:groups", "VOLUNTEER"),
         "{\"shelterId\":\"s1\",\"itemType\":\"BLANKET\",\"size\":\"ADULT\",\"requested\":25,\"urgency\":\"TONIGHT\"}"), null);
     assertEquals(403, r.getStatusCode());
   }

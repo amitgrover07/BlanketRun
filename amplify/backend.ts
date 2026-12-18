@@ -17,6 +17,12 @@ export const backend = defineBackend({ auth });
 const isProd = process.env.AWS_BRANCH === 'main';
 const userPool = backend.auth.resources.userPool;
 
+// SECURITY: tenant/approval attributes are admin-only. The app client may READ custom:orgId/cityId/
+// status (so the JWT carries them) but must NOT WRITE them — otherwise a self-signed-up user could
+// set their own org/city/status and defeat all tenant isolation. Only an admin flow
+// (AdminUpdateUserAttributes) sets them. Restrict the generated client's write attributes to email.
+backend.auth.resources.cfnResources.cfnUserPoolClient.writeAttributes = ['email'];
+
 // --- Data: one table per service ---
 const data = backend.createStack('DataStack');
 const runsTable = buildRunsTable(data, isProd);

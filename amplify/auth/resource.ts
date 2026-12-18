@@ -1,8 +1,10 @@
 import { defineAuth } from '@aws-amplify/backend';
 
 // Cognito user pool (ADR-009, impl-guide §4). Email sign-in for the pilot; phone OTP deferred (DLT).
-// Tenant/approval attributes are mutable only by admins (AdminUpdateUserAttributes); the app client
-// is write-scoped away from them so a self-signed-up user cannot set their own org/city/status.
+// Tenant/approval attributes are mutable at the pool level so an admin can set them via
+// AdminUpdateUserAttributes. The APP CLIENT is write-scoped away from them in backend.ts
+// (cfnUserPoolClient.writeAttributes = ['email']) so a self-signed-up user cannot set their own
+// org/city/status. Do not remove that restriction.
 export const auth = defineAuth({
   loginWith: { email: true },
   groups: ['ADMIN', 'LEAD', 'SHELTER', 'VOLUNTEER'],
@@ -11,5 +13,8 @@ export const auth = defineAuth({
     'custom:cityId': { dataType: 'String', mutable: true },
     'custom:status': { dataType: 'String', mutable: true },
   },
-  multifactor: { mode: 'OPTIONAL', totp: true },   // enforced for ADMIN in app logic
+  // MFA is OPTIONAL (TOTP). ADMIN-MFA ENFORCEMENT IS NOT YET IMPLEMENTED: the deploy-time control is a
+  // pre-token-generation trigger that withholds the ADMIN group claim unless TOTP is enrolled. Do not
+  // ship ADMIN routes before that lands. (REQUIRED mode is rejected — it would force MFA on volunteers.)
+  multifactor: { mode: 'OPTIONAL', totp: true },
 });

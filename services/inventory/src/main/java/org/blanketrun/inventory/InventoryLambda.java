@@ -44,6 +44,7 @@ public class InventoryLambda implements RequestHandler<APIGatewayProxyRequestEve
     try {
       var claims = Auth.claims(req);
       Auth.requireGroup(claims, "LEAD");
+      Auth.requireApproved(claims);
       String orgId = Auth.orgId(claims);
       Body b = JSON.readValue(req.getBody(), Body.class);
       validate(b);

@@ -12,13 +12,13 @@ class HttpAuthTest {
   }
 
   @Test void extractsSubAndOrg() {
-    var claims = Auth.claims(withClaims(Map.of("sub", "u1", "custom:orgId", "org1", "cognito:groups", "VOLUNTEER")));
+    var claims = Auth.claims(withClaims(Map.of("sub", "u1", "custom:orgId", "org1", "custom:status", "APPROVED", "cognito:groups", "VOLUNTEER")));
     assertEquals("u1", Auth.sub(claims));
     assertEquals("org1", Auth.orgId(claims));
   }
 
   @Test void requireGroupRejectsMissing() {
-    var claims = Auth.claims(withClaims(Map.of("sub", "u1", "cognito:groups", "SHELTER")));
+    var claims = Auth.claims(withClaims(Map.of("sub", "u1", "custom:status", "APPROVED", "cognito:groups", "SHELTER")));
     var ex = assertThrows(ApiError.class, () -> Auth.requireGroup(claims, "VOLUNTEER"));
     assertEquals(403, ex.status);
   }
@@ -26,6 +26,14 @@ class HttpAuthTest {
   @Test void missingAuthorizerIs401() {
     var ex = assertThrows(ApiError.class, () -> Auth.claims(new APIGatewayProxyRequestEvent()));
     assertEquals(401, ex.status);
+  }
+
+  @Test void requireApprovedGatesOnStatus() {
+    assertEquals(403, assertThrows(ApiError.class,
+        () -> Auth.requireApproved(Map.of("sub", "u1"))).status);                      // missing
+    assertEquals(403, assertThrows(ApiError.class,
+        () -> Auth.requireApproved(Map.of("custom:status", "PENDING"))).status);        // not approved
+    Auth.requireApproved(Map.of("custom:status", "APPROVED"));                          // passes
   }
 
   @Test void problemJsonShape() {
