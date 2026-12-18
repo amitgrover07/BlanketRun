@@ -116,9 +116,21 @@ public class RunsProjector {
   }
 
   private void received(NeedEventPayload e) {
+    // A receipt converts pledged (in-transit) items into received; only the unpledged (walk-in)
+    // portion reduces the unmet `remaining`. Keeps remaining = requested - pledged - received exact
+    // (previously `remaining` was double-subtracted while `pledged` stayed, going negative).
+    var cur = ddb.getItem(GetItemRequest.builder().tableName(table)
+        .key(RunsKeys.pledge(e.needId())).consistentRead(true).build()).item();
+    if (cur == null || cur.isEmpty()) return;
+    int pledged = Integer.parseInt(cur.get("pledged").n());
+    int remaining = Integer.parseInt(cur.get("remaining").n());
+    int received = Integer.parseInt(cur.get("received").n());
+    int d = e.receivedDelta();
+    int consumed = Math.min(d, pledged);
     guardedUpdate(e,
-        "SET received = received + :d, remaining = remaining - :d, needVersion = :v",
-        Map.of(":d", n(e.receivedDelta())), Map.of());
+        "SET pledged = :p, received = :rc, remaining = :rem, needVersion = :v",
+        Map.of(":p", n(pledged - consumed), ":rc", n(received + d), ":rem", n(remaining - (d - consumed))),
+        Map.of());
   }
 
   private void cancelled(NeedEventPayload e) {

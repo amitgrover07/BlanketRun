@@ -27,10 +27,10 @@ public class DeliveryService {
       TransactWriteItem.builder().update(Update.builder().tableName(table)
         .key(RunsKeys.run(runId))
         .updateExpression("SET #st = :done, GSI2SK = :done, version = version + :one, lastEvent = :le, lastEventData = :led")
-        .conditionExpression("#st = :picked")
+        .conditionExpression("#st IN (:picked, :redirected)")   // PRD §14.2: PICKED_UP or REDIRECTED -> DELIVERED
         .expressionAttributeNames(Map.of("#st", "state"))
         .expressionAttributeValues(Map.of(":done", s("DELIVERED"), ":picked", s("PICKED_UP"),
-            ":one", n(1), ":le", s("RunDelivered"), ":led", s(data)))
+            ":redirected", s("REDIRECTED"), ":one", n(1), ":le", s("RunDelivered"), ":led", s(data)))
         .build()).build(),
       TransactWriteItem.builder().update(Update.builder().tableName(table)
         .key(RunsKeys.alloc(bundleId))

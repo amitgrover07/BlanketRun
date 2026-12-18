@@ -29,12 +29,24 @@ public class ReconciliationService {
     var activePerBundle = new HashMap<String, Integer>();
     for (var run : runs) {
       String state = run.get("state").s();
-      if ("CLAIMED".equals(state) || "PICKED_UP".equals(state)) {
+      if ("CLAIMED".equals(state) || "PICKED_UP".equals(state) || "REDIRECTED".equals(state)) {
         activePerBundle.merge(run.get("bundleId").s(), 1, Integer::sum);
       }
     }
     var violations = new ArrayList<String>();
     activePerBundle.forEach((bundle, count) -> { if (count > 1) violations.add(bundle); });
+
+    // Pass 1b — PLEDGE arithmetic drift (architecture §6.5): remaining must equal
+    // requested − pledged − received for every open pledge.
+    for (var p : scanPledges()) {
+      int requested = Integer.parseInt(p.get("requested").n());
+      int pledged = Integer.parseInt(p.get("pledged").n());
+      int received = Integer.parseInt(p.get("received").n());
+      int remaining = Integer.parseInt(p.get("remaining").n());
+      if (remaining != requested - pledged - received) {
+        violations.add(p.get("PK").s());   // "PLEDGE#<needId>"
+      }
+    }
 
     // Pass 2 — REMEDIATE overdue leases (conditional expiry is a no-op if already picked up).
     int expired = 0;
@@ -50,13 +62,17 @@ public class ReconciliationService {
     return new Report(expired, violations);
   }
 
-  private List<Map<String, AttributeValue>> scanRuns() {
+  private List<Map<String, AttributeValue>> scanPledges() { return scanPrefix("PLEDGE#"); }
+
+  private List<Map<String, AttributeValue>> scanRuns() { return scanPrefix("RUN#"); }
+
+  private List<Map<String, AttributeValue>> scanPrefix(String pkPrefix) {
     var out = new ArrayList<Map<String, AttributeValue>>();
     Map<String, AttributeValue> last = null;
     do {
       var res = ddb.scan(ScanRequest.builder().tableName(table)
           .filterExpression("begins_with(PK, :r) AND SK = :m")
-          .expressionAttributeValues(Map.of(":r", AttributeValue.fromS("RUN#"), ":m", AttributeValue.fromS("META")))
+          .expressionAttributeValues(Map.of(":r", AttributeValue.fromS(pkPrefix), ":m", AttributeValue.fromS("META")))
           .exclusiveStartKey(last).build());
       out.addAll(res.items());
       last = res.hasLastEvaluatedKey() ? res.lastEvaluatedKey() : null;

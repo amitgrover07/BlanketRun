@@ -40,6 +40,19 @@ describe('Outbox', () => {
     expect(onReject).toHaveBeenCalledWith('expired');
   });
 
+  it('pulls server state before replaying queued commands', async () => {
+    const order: string[] = [];
+    const ob = new Outbox(
+      db,
+      async (cmds) => { order.push('sync'); return cmds.map(c => ok(c.id)); },
+      () => {},
+      async () => { order.push('pull'); },
+    );
+    await ob.enqueue('CONFIRM_DELIVERY', 'r1', {});
+    await ob.flush();
+    expect(order).toEqual(['pull', 'sync']);   // pull-first, then replay
+  });
+
   it('keeps the queue when sync throws (offline)', async () => {
     const ob = new Outbox(db, async () => { throw new Error('offline'); });
     await ob.enqueue('CONFIRM_DELIVERY', 'r1', {});

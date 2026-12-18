@@ -15,6 +15,12 @@ received AS (
          orgId
   FROM blanketrun.events
   WHERE detailType = 'NeedReceived'
+),
+cancelled AS (
+  SELECT json_extract_scalar(data, '$.needId') AS need_id,
+         from_iso8601_timestamp(occurredAt)     AS cancelled_at
+  FROM blanketrun.events
+  WHERE detailType = 'NeedCancelled'
 )
 SELECT r.orgId,
        date_trunc('week', r.received_at)              AS week,
@@ -22,5 +28,10 @@ SELECT r.orgId,
 FROM received r
 JOIN posted p ON p.need_id = r.need_id
 WHERE r.received_at <= p.posted_at + INTERVAL '48' HOUR
+  -- "against an open need" (PRD §9.1): drop receipts that landed after the need was cancelled
+  AND NOT EXISTS (
+    SELECT 1 FROM cancelled c
+    WHERE c.need_id = r.need_id AND c.cancelled_at <= r.received_at
+  )
 GROUP BY r.orgId, date_trunc('week', r.received_at)
 ORDER BY week DESC;

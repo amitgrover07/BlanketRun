@@ -14,8 +14,13 @@ const uuid = () =>
  */
 export class Outbox {
   private flushing = false;
+  /**
+   * @param pull  pulls latest server state (GET /runs/mine) BEFORE replaying queued commands, so a
+   *              mid-route need change or expiry is reconciled first and never missed (architecture §8).
+   */
   constructor(private db: BlanketRunDB, private sync: SyncFn,
-              private onReject: (reason: string) => void = () => {}) {}
+              private onReject: (reason: string) => void = () => {},
+              private pull: () => Promise<void> = async () => {}) {}
 
   async enqueue(type: OutboxType, runId: string, payload: unknown): Promise<string> {
     const cmd: OutboxCmd = { id: uuid(), type, runId, payload, deviceAt: new Date().toISOString(), attempts: 0 };
@@ -33,6 +38,7 @@ export class Outbox {
     try {
       const cmds = await this.pending();
       if (cmds.length === 0) return;
+      await this.pull();                 // reconcile server state before replaying (architecture §8)
       const results = await this.sync(cmds);
       for (const r of results) {
         if (r.status === 'APPLIED' || r.status === 'DUPLICATE') {

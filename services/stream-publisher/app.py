@@ -36,6 +36,8 @@ def record_handler(record, sink, source, bus):
     img = dynamo.get("NewImage") or {}
     if "lastEvent" not in img:
         return  # not an event-carrying write
+    if "lastEventData" not in img:
+        return  # event flag without a payload (e.g. a legacy write) -> skip, never crash the batch
     # Skip writes that did not change the event (e.g. a mutation that left lastEventData untouched):
     # otherwise a non-event update would re-emit the previous, stale event.
     old = dynamo.get("OldImage") or {}
@@ -50,6 +52,7 @@ def record_handler(record, sink, source, bus):
         "eventVersion": 1,
         "occurredAt": occurred,
         "orgId": _v(img.get("orgId")),
+        "cityId": _v(img.get("cityId")),
         "data": json.loads(_v(img["lastEventData"])),
     }
     sink.append({

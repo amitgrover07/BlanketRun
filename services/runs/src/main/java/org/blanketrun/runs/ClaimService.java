@@ -1,5 +1,6 @@
 package org.blanketrun.runs;
 import org.blanketrun.common.ApiError;
+import org.blanketrun.common.EventJson;
 import org.blanketrun.common.PickupCode;
 import org.blanketrun.common.Ulid;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
@@ -81,8 +82,12 @@ public class ClaimService {
           Map.entry("pickupCodeHash", s(PickupCode.hash(PickupCode.generate(), runId))),
           Map.entry("GSI1PK", s("VOL#" + cmd.volunteerId())), Map.entry("GSI1SK", s("CLAIMED#" + now)),
           Map.entry("GSI2PK", s("NEED#" + cmd.needId())), Map.entry("GSI2SK", s("CLAIMED")),
-          Map.entry("createdAt", s(now.toString())), Map.entry("version", n(1)),
-          Map.entry("lastEvent", s("RunClaimed"))))
+          Map.entry("createdAt", s(now.toString())), Map.entry("updatedAt", s(now.toString())),
+          Map.entry("version", n(1)), Map.entry("lastEvent", s("RunClaimed")),
+          Map.entry("lastEventData", s(EventJson.data(Map.of(
+              "type", "RunClaimed", "runId", runId, "bundleId", cmd.bundleId(), "needId", cmd.needId(),
+              "volunteerId", cmd.volunteerId(), "qty", pledgeQty, "orgId", bundleOrg,
+              "leaseExpiresAt", lease.toString()))))))
         .conditionExpression("attribute_not_exists(PK)")
         .build()).build()
     ).build();

@@ -4,6 +4,7 @@ import org.blanketrun.common.NeedEventPayload;
 import org.junit.jupiter.api.*;
 import software.amazon.awssdk.services.dynamodb.model.*;
 import java.util.Map;
+import static org.blanketrun.common.Av.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class RunsProjectorTest {
@@ -74,6 +75,20 @@ class RunsProjectorTest {
     proj.apply(new NeedEventPayload(NeedEventPayload.CHANGED, "need1", "sh1", "org1", "BLANKET", 10, 0, 3)); // v3 applied
     proj.apply(new NeedEventPayload(NeedEventPayload.CHANGED, "need1", "sh1", "org1", "BLANKET", 99, 0, 2)); // older v2 -> ignored
     assertEquals("10", pledge("need1").get("requested").n());
+  }
+
+  @Test void receiptReleasesPledgeKeepingRemainingExact() {
+    proj.apply(posted(10));
+    // simulate a claim of all 10 (pledged in transit, remaining 0)
+    db.client().updateItem(UpdateItemRequest.builder().tableName(table).key(RunsKeys.pledge("need1"))
+        .updateExpression("SET pledged = :p, remaining = :r")
+        .expressionAttributeValues(Map.of(":p", n(10), ":r", n(0))).build());
+    // deliver all 10 -> pledged converts to received, remaining stays 0 (not -10)
+    proj.apply(new NeedEventPayload(NeedEventPayload.RECEIVED, "need1", "sh1", "org1", "BLANKET", 0, 10, 2));
+    var p = pledge("need1");
+    assertEquals("0", p.get("pledged").n());
+    assertEquals("10", p.get("received").n());
+    assertEquals("0", p.get("remaining").n());
   }
 
   @Test void cancelledSetsStatus() {

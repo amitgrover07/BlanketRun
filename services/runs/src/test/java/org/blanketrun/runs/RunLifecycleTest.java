@@ -45,6 +45,17 @@ class RunLifecycleTest {
     assertEquals("0", get(RunsKeys.vol("u1")).get("activeClaims").n());   // volunteer freed
   }
 
+  @Test void claimPickupRedirectDeliver() {
+    put(Map.of("PK", s("PLEDGE#n2"), "SK", s("META"), "status", s("OPEN"), "orgId", s("org1"),
+        "requested", n(30), "pledged", n(0), "received", n(0), "remaining", n(30), "version", n(1)));
+    String runId = claim();
+    new PickupService(db.client(), table).pickup("u1", "org1", false, runId);
+    new RedirectService(db.client(), table).redirect("u1", "org1", runId, "n2", 0);
+    assertEquals("REDIRECTED", get(RunsKeys.run(runId)).get("state").s());
+    new DeliveryService(db.client(), table).deliver("u1", runId);   // must deliver from REDIRECTED (P0-4)
+    assertEquals("DELIVERED", get(RunsKeys.run(runId)).get("state").s());
+  }
+
   @Test void deliverByNonOwnerForbidden() {
     String runId = claim();
     new PickupService(db.client(), table).pickup("u1", "org1", false, runId);

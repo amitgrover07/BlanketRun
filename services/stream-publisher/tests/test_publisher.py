@@ -25,6 +25,13 @@ def test_skips_non_event_write():
     assert sink == []
 
 
+def test_skips_event_flag_without_payload():
+    sink = []
+    img = {"lastEvent": {"S": "RunClaimed"}, "orgId": {"S": "org1"}}  # no lastEventData
+    record_handler(rec(img), sink, source="s", bus="b")
+    assert sink == []   # must not KeyError / poison the batch
+
+
 def test_skips_when_event_unchanged_from_old_image():
     sink = []
     same = {"S": json.dumps({"needId": "n1", "requested": 25})}

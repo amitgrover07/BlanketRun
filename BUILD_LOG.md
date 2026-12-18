@@ -398,3 +398,15 @@ Running record of what has been built, verified, and deferred. One entry per tas
 ### 2026-12-18 — Security follow-up: pickup LEAD-only until code verification (automated review, MEDIUM)
 - Finding: a volunteer self-confirming pickup over the API bypasses the physical-handover check (the pickup code).
 - Fix: `PickupLambda` restricted to LEAD (the lead confirms handover at the point). `PickupService` keeps the volunteer+code-capable logic for when pickup-code delivery lands. Tests updated (pickup via LEAD; volunteer → 403).
+
+## Rectification pass — P0 bug fixes (2026-12-18)
+Audited RECTIFICATION-SPEC.md against code (docs/RECTIFICATION-AUDIT.md), then fixed the actionable P0s:
+- P0-1: ClaimService/ExpireService/RedirectService emit `lastEventData` (+version); publisher skips payload-less records (no KeyError / DLQ poison). 
+- P0-3: RunsProjector.received releases `pledged` so `remaining = requested − pledged − received` stays exact (was double-subtracting → negative).
+- P0-4: DeliveryService accepts REDIRECTED; RedirectService requires PICKED_UP (no CLAIMED→REDIRECTED→DELIVERED pickup bypass); ReconciliationService counts REDIRECTED + flags PLEDGE arithmetic drift.
+- P0-5: getStock counts only AT_POINT bundles.
+- P0-8: publisher carries cityId; wvwd.sql excludes receipts after NeedCancelled.
+- P0-9: Simulator drives full claim→pickup→deliver→confirmReceipt lifecycle.
+- Frontend: Outbox.flush() pulls server state before replay (architecture §8).
+- NOT changed: P0-2 data.orgId null (envelope orgId is authoritative; cosmetic) + confirmReceipt outbox (deferred, needs per-event id); P0-6/7, GSI-for-queries, P1/P2 (deploy/feature work).
+- Verified: Java 92, publisher 6, web 6 — all green.

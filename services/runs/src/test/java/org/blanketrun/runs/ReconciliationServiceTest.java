@@ -32,6 +32,7 @@ class ReconciliationServiceTest {
     put(Map.ofEntries(Map.entry("PK", s("RUN#"+run)), Map.entry("SK", s("META")), Map.entry("state", s("CLAIMED")),
         Map.entry("bundleId", s(bundle)), Map.entry("needId", s(need)), Map.entry("volunteerId", s(vol)),
         Map.entry("orgId", s("org1")), Map.entry("qty", n(10)), Map.entry("leaseExpiresAt", s(leaseIso)),
+        Map.entry("version", n(1)),
         Map.entry("GSI2PK", s("NEED#"+need)), Map.entry("GSI2SK", s("CLAIMED"))));
   }
 
@@ -50,6 +51,15 @@ class ReconciliationServiceTest {
         .reconcile(Instant.now());
     assertEquals(0, report.expired());
     assertEquals("CLAIMED", get(RunsKeys.alloc("b1")).get("status").s());
+  }
+
+  @Test void flagsPledgeArithmeticDrift() {
+    // remaining (5) != requested(25) - pledged(10) - received(0) = 15  -> drift
+    put(Map.of("PK", s("PLEDGE#nx"), "SK", s("META"), "status", s("OPEN"), "orgId", s("org1"),
+        "requested", n(25), "pledged", n(10), "received", n(0), "remaining", n(5), "version", n(1)));
+    var report = new ReconciliationService(db.client(), table, new ExpireService(db.client(), table))
+        .reconcile(Instant.now());
+    assertTrue(report.integrityViolations().contains("PLEDGE#nx"));
   }
 
   @Test void flagsDoubleActiveOnSameBundle() {

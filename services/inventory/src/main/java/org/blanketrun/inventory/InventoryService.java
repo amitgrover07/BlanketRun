@@ -92,7 +92,9 @@ public class InventoryService {
         .build());
     var stock = new HashMap<String, Integer>();
     for (var item : res.items()) {
-      if ("VOID".equals(item.getOrDefault("physicalStatus", s("")).s())) continue;
+      // Only bundles physically still at the point count as available stock
+      // (exclude VOID / IN_TRANSIT / DELIVERED).
+      if (!"AT_POINT".equals(item.getOrDefault("physicalStatus", s("")).s())) continue;
       var items = item.get("items");
       if (items == null) continue;
       for (var m : items.l()) {

@@ -42,6 +42,8 @@ public class Simulator {
   private final OrgService orgs;
   private final ClaimService claims;
   private final ExpireService expire;
+  private final PickupService pickupSvc;
+  private final DeliveryService deliverySvc;
   private final RunsProjector projector;
   private final ReconciliationService recon;
 
@@ -58,6 +60,8 @@ public class Simulator {
     orgs = new OrgService(db.client(), orgT);
     claims = new ClaimService(db.client(), runsT, 60, new NoopLeaseScheduler());
     expire = new ExpireService(db.client(), runsT);
+    pickupSvc = new PickupService(db.client(), runsT);
+    deliverySvc = new DeliveryService(db.client(), runsT);
     projector = new RunsProjector(db.client(), runsT);
     recon = new ReconciliationService(db.client(), runsT, expire);
   }
@@ -100,7 +104,7 @@ public class Simulator {
         try {
           var res = claims.claim(new ClaimCommand(bundleId, need[0], "u" + v, "org1", 0));
           totalClaims++;
-          claimed.add(new String[]{res.runId(), need[0], need[1], "10", bundleId});
+          claimed.add(new String[]{res.runId(), need[0], need[1], "10", bundleId, "u" + v});
         } catch (org.blanketrun.common.ApiError e) {
           availableBundles.push(bundleId);                       // need filled/conflict -> bundle stays available
         }
@@ -111,6 +115,9 @@ public class Simulator {
         double roll = rnd.nextDouble();
         if (roll < cfg.deliverRate()) {
           int qty = Integer.parseInt(c[3]);
+          // full lifecycle: lead confirms pickup -> volunteer delivers -> shelter confirms receipt
+          pickupSvc.pickup("lead1", "org1", true, c[0]);   // lead confirms handover
+          deliverySvc.deliver(c[5], c[0]);               // volunteer delivers (frees the volunteer)
           var rec = needs.confirmReceipt(c[2], c[1], qty);
           rec.forEach(projector::apply);
           wvwd += qty; totalRec += qty;

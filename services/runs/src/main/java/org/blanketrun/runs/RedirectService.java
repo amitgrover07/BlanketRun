@@ -1,5 +1,6 @@
 package org.blanketrun.runs;
 import org.blanketrun.common.ApiError;
+import org.blanketrun.common.EventJson;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.*;
 import java.util.Map;
@@ -23,8 +24,10 @@ public class RedirectService {
     if (run == null || run.isEmpty()) throw new ApiError(404, "RUN_NOT_FOUND", "Run not found");
 
     String state = run.get("state").s();
-    if (!"CLAIMED".equals(state) && !"PICKED_UP".equals(state))
-      throw new ApiError(409, "RUN_NOT_REDIRECTABLE", "Run is not in a redirectable state");
+    // Redirect only after pickup (PRD §14.2: PICKED_UP -> REDIRECTED); redirecting a CLAIMED run
+    // would let CLAIMED -> REDIRECTED -> DELIVERED bypass the physical pickup.
+    if (!"PICKED_UP".equals(state))
+      throw new ApiError(409, "RUN_NOT_REDIRECTABLE", "Run must be picked up before redirecting");
 
     String volunteerId = run.get("volunteerId").s();
     String orgId = run.get("orgId").s();
@@ -58,14 +61,18 @@ public class RedirectService {
       // 3) point the run at the new need — conditioned on exactly the state we read
       TransactWriteItem.builder().update(Update.builder().tableName(table)
         .key(RunsKeys.run(runId))
-        .updateExpression("SET needId = :new, GSI2PK = :g2, #st = :red, version = version + :one")
+        .updateExpression("SET needId = :new, GSI2PK = :g2, #st = :red, version = version + :one, "
+            + "lastEvent = :le, lastEventData = :led")
         .conditionExpression("#st = :state AND needId = :old AND volunteerId = :actor AND version = :ver")
         .expressionAttributeNames(Map.of("#st", "state"))
         .expressionAttributeValues(Map.ofEntries(
             Map.entry(":new", s(newNeedId)), Map.entry(":g2", s("NEED#" + newNeedId)),
             Map.entry(":red", s("REDIRECTED")), Map.entry(":state", s(state)),
             Map.entry(":old", s(oldNeedId)), Map.entry(":actor", s(actorId)),
-            Map.entry(":ver", n(ver)), Map.entry(":one", n(1))))
+            Map.entry(":ver", n(ver)), Map.entry(":one", n(1)),
+            Map.entry(":le", s("RunRedirected")),
+            Map.entry(":led", s(EventJson.data(Map.of("type", "RunRedirected", "runId", runId,
+                "fromNeedId", oldNeedId, "toNeedId", newNeedId, "qty", q, "orgId", orgId))))))
         .build()).build()
     ).build();
 
