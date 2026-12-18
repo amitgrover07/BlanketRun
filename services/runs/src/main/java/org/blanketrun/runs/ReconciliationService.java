@@ -22,26 +22,31 @@ public class ReconciliationService {
 
   public Report reconcile(Instant now) {
     var runs = scanRuns();
-    int expired = 0;
-    var activePerBundle = new HashMap<String, Integer>();
 
+    // Pass 1 — DETECT from the scanned snapshot only. Remediation must not affect this count,
+    // or an overdue lease on one of two active runs for the same bundle could mask a real
+    // double-claim. A bundle with >1 active (CLAIMED/PICKED_UP) run is always flagged.
+    var activePerBundle = new HashMap<String, Integer>();
     for (var run : runs) {
       String state = run.get("state").s();
-      boolean active = "CLAIMED".equals(state) || "PICKED_UP".equals(state);
-      if (!active) continue;
-
-      if ("CLAIMED".equals(state)) {
-        var lease = run.get("leaseExpiresAt");
-        if (lease != null && Instant.parse(lease.s()).isBefore(now)) {
-          String runId = run.get("PK").s().substring("RUN#".length());
-          if (expireService.expire(runId)) { expired++; continue; }  // expired -> no longer active
-        }
+      if ("CLAIMED".equals(state) || "PICKED_UP".equals(state)) {
+        activePerBundle.merge(run.get("bundleId").s(), 1, Integer::sum);
       }
-      activePerBundle.merge(run.get("bundleId").s(), 1, Integer::sum);
     }
-
     var violations = new ArrayList<String>();
     activePerBundle.forEach((bundle, count) -> { if (count > 1) violations.add(bundle); });
+
+    // Pass 2 — REMEDIATE overdue leases (conditional expiry is a no-op if already picked up).
+    int expired = 0;
+    for (var run : runs) {
+      if (!"CLAIMED".equals(run.get("state").s())) continue;
+      var lease = run.get("leaseExpiresAt");
+      if (lease != null && Instant.parse(lease.s()).isBefore(now)) {
+        String runId = run.get("PK").s().substring("RUN#".length());
+        if (expireService.expire(runId)) expired++;
+      }
+    }
+
     return new Report(expired, violations);
   }
 

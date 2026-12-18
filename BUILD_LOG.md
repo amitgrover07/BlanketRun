@@ -339,3 +339,8 @@ Running record of what has been built, verified, and deferred. One entry per tas
 - CI: `amplify.yml` (backend Java+Python build/test + pipeline-deploy; frontend web build) and `.github/workflows/ci.yml` (java test, python matrix, web test+build, infra tsc — runs on PR + push to main).
 - Verified: ReconciliationServiceTest 3/3 (expires overdue, leaves fresh, flags double-active); Java `./mvnw test` → 67 green.
 - Deferred: wire reconciliation to a nightly Scheduler Lambda; emit IntegrityViolation CloudWatch metric + alarm (G1).
+
+### 2026-12-18 — Security follow-up: reconciliation detect-before-remediate (automated review, MEDIUM)
+- Finding: expiring an overdue lease mid-count could mask a real double-claim.
+- Fix: two passes — pass 1 counts active runs per bundle from the scanned snapshot and flags >1 (detection); pass 2 expires overdue leases (remediation). Remediation never affects the violation count.
+- Verified: ReconciliationServiceTest 3/3; Java suite 67 green.
