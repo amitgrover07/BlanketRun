@@ -5,3 +5,6 @@ cdk.out/
 *.class
 hs_err_pid*.log
 replay_pid*.log
+__pycache__/
+*.pyc
+.pytest_cache/
