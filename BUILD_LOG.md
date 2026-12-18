@@ -443,3 +443,10 @@ Acknowledged, NOT changed this pass (justified):
 - `events-stack.ts` fixes: per-env bus name (`blanketrun-<addr>`), `RUNS_TABLE` env + `grantReadWriteData` on the projector (was missing), `ProjectionLambda` handler now exists.
 - Verified: Java 94 (ProjectionLambdaTest), notification 4; `tsc --noEmit` exit 0. NOT deployed (needs AWS).
 - Next: backend.ts assembly + auth/resource.ts (needs @aws-amplify/backend), api-stack remaining routes + live aliases, AppSync/Scheduler/Firehose/SSM stacks, observability email+EMF.
+
+## Deploy wiring — Slice V: backend assembly (2026-12-18)
+- `amplify/auth/resource.ts`: Cognito `defineAuth` (email, 4 groups, custom:orgId/cityId/status, optional TOTP).
+- `amplify/backend.ts`: full Amplify Gen 2 assembly — DataStack (7 tables), ApiStack (REST + Cognito authorizer + claim route), EventsStack (streams→publisher→bus→projector + notifications), JobsStack (forecast schedule + intake), ObservabilityStack (dashboard + alarms), `addOutput({apiUrl})`.
+- Bumped `aws-cdk-lib` 2.173.2 → 2.189.1 (Amplify peer requirement; also unblocks the AppSync `EventApi` construct for a follow-up). Added `@aws-amplify/backend` + `backend-cli`; `"type": "module"`; tsconfig → ESNext/bundler.
+- Verified: `npx tsc --noEmit` exit 0 across backend.ts + auth + all stacks (against real Amplify + CDK 2.189). NOT synthesized/deployed (needs AWS account + `ampx sandbox` bootstrap).
+- Remaining deploy work: api-stack remaining routes + live aliases + idempotency/scheduler wiring; real AppSync EventApi (now available); Scheduler LeaseGroup; Firehose→S3 + Athena flatten; SSM params; observability email subscription + EMF metric emission.

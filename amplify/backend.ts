@@ -1,0 +1,52 @@
+import { defineBackend } from '@aws-amplify/backend';
+import { auth } from './auth/resource';
+import { buildRunsTable, buildIdempotencyTable } from './stacks/runs-service';
+import { buildNeedsTable } from './stacks/needs-service';
+import { buildInventoryTable } from './stacks/inventory-service';
+import { buildOrgTable } from './stacks/org-service';
+import { buildForecastTable, buildForecastJob } from './stacks/forecast-service';
+import { buildIntakeTable, buildIntakeService } from './stacks/intake-service';
+import { buildNotifTable, buildNotificationService } from './stacks/notification-service';
+import { buildEventBackbone } from './stacks/events-stack';
+import { buildApi } from './stacks/api-stack';
+import { buildObservability } from './stacks/observability-stack';
+
+// Single Amplify Gen 2 backend assembling one CDK stack per concern (ADR-002, impl-guide §7.4).
+// `main` branch = prod; other branches/sandboxes get isolated resources.
+export const backend = defineBackend({ auth });
+const isProd = process.env.AWS_BRANCH === 'main';
+const userPool = backend.auth.resources.userPool;
+
+// --- Data: one table per service ---
+const data = backend.createStack('DataStack');
+const runsTable = buildRunsTable(data, isProd);
+buildIdempotencyTable(data, isProd);
+const needsTable = buildNeedsTable(data, isProd);
+const inventoryTable = buildInventoryTable(data, isProd);
+const orgTable = buildOrgTable(data, isProd);
+const forecastTable = buildForecastTable(data, isProd);
+const notifTable = buildNotifTable(data, isProd);
+const intakeTable = buildIntakeTable(data, isProd);
+
+// --- API (REST + Cognito authorizer; wires the claim endpoint + more as routes are added) ---
+const apiStack = backend.createStack('ApiStack');
+const { api } = buildApi(apiStack, { userPool, runsTable });
+
+// --- Event backbone: streams -> publisher -> bus -> projector; + notifications ---
+const eventsStack = backend.createStack('EventsStack');
+const { bus, dlq } = buildEventBackbone(eventsStack, {
+  tables: [runsTable, needsTable, inventoryTable, orgTable],
+  runsTable,
+});
+buildNotificationService(eventsStack, { bus, table: notifTable });
+
+// --- Scheduled / AI jobs ---
+const jobsStack = backend.createStack('JobsStack');
+buildForecastJob(jobsStack, forecastTable);
+buildIntakeService(jobsStack, intakeTable, process.env.MODEL_ID ?? 'in.anthropic.claude-haiku-4-5-v1:0');
+
+// --- Observability: CloudWatch dashboard + guardrail alarms ---
+const obsStack = backend.createStack('ObservabilityStack');
+buildObservability(obsStack, { api, dlq, alarmEmail: process.env.ALARM_EMAIL });
+
+backend.addOutput({ custom: { apiUrl: api.url } });

@@ -2,8 +2,11 @@
   "name": "blanketrun-infra",
   "private": true,
   "version": "1.0.0",
+  "type": "module",
   "devDependencies": {
-    "aws-cdk-lib": "2.173.2",
+    "@aws-amplify/backend": "1.16.1",
+    "@aws-amplify/backend-cli": "1.7.2",
+    "aws-cdk-lib": "2.189.1",
     "constructs": "10.4.2",
     "typescript": "5.7.2"
   }
