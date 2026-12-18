@@ -394,3 +394,7 @@ Running record of what has been built, verified, and deferred. One entry per tas
 - Security follow-up: `PickupService.pickup(actorId, actorOrgId, isLead, runId)` — a non-lead can only pick up their OWN run (`volunteerId = :actor`), a LEAD any run in their org; org condition always. `Auth` gains `hasGroup`/`requireAnyGroup`.
 - Verified: LifecycleHandlersTest 3/3 (pickup→deliver, release, non-role 403); Java suite 89 green.
 - The volunteer flow is now callable end-to-end over HTTP: claim → pickup → deliver (and release / redirect).
+
+### 2026-12-18 — Security follow-up: pickup LEAD-only until code verification (automated review, MEDIUM)
+- Finding: a volunteer self-confirming pickup over the API bypasses the physical-handover check (the pickup code).
+- Fix: `PickupLambda` restricted to LEAD (the lead confirms handover at the point). `PickupService` keeps the volunteer+code-capable logic for when pickup-code delivery lands. Tests updated (pickup via LEAD; volunteer → 403).

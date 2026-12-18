@@ -37,7 +37,7 @@ class LifecycleHandlersTest {
   @Test void pickupThenDeliverOverHttp() {
     String runId = claim();
     assertEquals(200, new PickupLambda(new PickupService(db.client(), table))
-        .handleRequest(req("VOLUNTEER", runId), null).getStatusCode());
+        .handleRequest(req("LEAD", runId), null).getStatusCode());   // lead confirms handover
     var d = new DeliveryLambda(new DeliveryService(db.client(), table)).handleRequest(req("VOLUNTEER", runId), null);
     assertEquals(200, d.getStatusCode());
     assertTrue(d.getBody().contains("DELIVERED"));
@@ -50,9 +50,9 @@ class LifecycleHandlersTest {
     assertTrue(r.getBody().contains("RELEASED"));
   }
 
-  @Test void pickupNonVolunteer403() {
+  @Test void pickupByVolunteer403_leadOnly() {
     String runId = claim();
     assertEquals(403, new PickupLambda(new PickupService(db.client(), table))
-        .handleRequest(req("SHELTER", runId), null).getStatusCode());
+        .handleRequest(req("VOLUNTEER", runId), null).getStatusCode());   // LEAD-only until code verification
   }
 }
