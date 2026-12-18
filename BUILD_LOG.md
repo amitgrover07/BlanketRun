@@ -368,3 +368,8 @@ Running record of what has been built, verified, and deferred. One entry per tas
 - Stream publisher hardened (security review): skips a record whose `lastEventData` equals the OldImage's — a non-event update can no longer re-emit a stale event. Test added.
 - `confirmReceipt` deliberately NOT given outbox here: receipts are additive/concurrent, so they need per-event idempotency (a unique receipt eventId the projector dedupes on), not the monotonic version guard. Deferred with rationale — a real design item, not mechanical.
 - Verified: Needs 6/6, Inventory 6/6, publisher 5/5; Java suite 70 green; simulator still passes.
+
+## Slice Q — Core HTTP handlers (2026-12-18)
+- Cloned the ClaimLambda adapter pattern across roles: `NeedsLambda` (POST /needs, SHELTER), `InventoryLambda` (POST bundles, LEAD), `RedirectLambda` (POST /runs/{runId}/redirect, VOLUNTEER). Each: JWT claims → orgId/actor (never body), role gate, service call, ApiError → problem+json.
+- Verified: NeedsLambdaTest, InventoryLambdaTest, RedirectLambdaTest (201 + 403 per role); Java suite 76 green.
+- Remaining handlers (same clone, lower value): runs pickup/delivery/release/mine, intake parse, match suggestions. API-stack currently routes only /runs/claims; add routes + these at deploy.
