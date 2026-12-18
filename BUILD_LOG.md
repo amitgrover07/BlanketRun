@@ -417,3 +417,15 @@ Audited RECTIFICATION-SPEC.md against code (docs/RECTIFICATION-AUDIT.md), then f
 - `ReconciliationService` also flags negative `pledged`/`remaining`.
 - Deferred (documented): per-run receipt attribution (release the specific run's pledge) needs the confirmReceipt outbox with a receipt eventId/runId — tied to the deferred receipt-event wiring.
 - Verified: Java 92 green.
+
+## Re-audit pass (2026-12-18)
+Fixed the actionable new findings from the post-8856e37 re-audit:
+- occurredAt: Pickup/Delivery/Release/Expire/Redirect now set `updatedAt` on the RUN write, so Run* events emit the real event time (not claim time) — fixes audit timestamps + AlertLatencyMs (G16).
+- DeliveryService: VOL leg guarded `activeClaims >= :one` (never negative); 409 message corrected to "PICKED_UP or REDIRECTED".
+- Verified: Java 92 green.
+
+Acknowledged, NOT changed this pass (justified):
+- cityId null on non-Needs items: carrying cityId on RUN/BUNDLE/USER/POINT/SHELTER requires plumbing `custom:cityId` from the JWT through every command (Auth doesn't extract it yet). Cross-cutting; Athena `cityId` is nullable. Grouped with the API/command work.
+- Walk-in receipt while CLAIMED lowering aggregate `pledged` → a later expire/release (`pledged >= :q`) could cancel and strand the run: real, but tied to the deferred per-run receipt attribution (confirmReceipt eventId outbox). Not triggered today (confirmReceipt emits no NeedReceived).
+- received() 4-retry silent drop / out-of-order needVersion skip: same deferral (per-event eventId); per-item Stream ordering makes it non-issue in the wired path.
+- Simulator mid-route NeedChanged + redirect: test-realism enhancement, not a correctness bug.

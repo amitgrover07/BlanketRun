@@ -22,11 +22,11 @@ public class ExpireService {
     var tx = TransactWriteItemsRequest.builder().transactItems(
       TransactWriteItem.builder().update(Update.builder().tableName(table)
         .key(RunsKeys.run(runId))
-        .updateExpression("SET #s = :expired, version = version + :one, lastEvent = :le, lastEventData = :led")
+        .updateExpression("SET #s = :expired, version = version + :one, updatedAt = :now, lastEvent = :le, lastEventData = :led")
         .conditionExpression("#s = :claimed")
         .expressionAttributeNames(Map.of("#s", "state"))
         .expressionAttributeValues(Map.of(":expired", s("EXPIRED"), ":claimed", s("CLAIMED"), ":one", n(1),
-            ":le", s("RunExpired"),
+            ":now", s(java.time.Instant.now().toString()), ":le", s("RunExpired"),
             ":led", s(EventJson.data(Map.of("type", "RunExpired", "runId", runId,
                 "bundleId", bundleId, "needId", needId, "volunteerId", volId)))))
         .build()).build(),

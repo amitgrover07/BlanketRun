@@ -26,11 +26,13 @@ public class DeliveryService {
     var tx = TransactWriteItemsRequest.builder().transactItems(
       TransactWriteItem.builder().update(Update.builder().tableName(table)
         .key(RunsKeys.run(runId))
-        .updateExpression("SET #st = :done, GSI2SK = :done, version = version + :one, lastEvent = :le, lastEventData = :led")
+        .updateExpression("SET #st = :done, GSI2SK = :done, version = version + :one, updatedAt = :now, "
+            + "lastEvent = :le, lastEventData = :led")
         .conditionExpression("#st IN (:picked, :redirected)")   // PRD §14.2: PICKED_UP or REDIRECTED -> DELIVERED
         .expressionAttributeNames(Map.of("#st", "state"))
         .expressionAttributeValues(Map.of(":done", s("DELIVERED"), ":picked", s("PICKED_UP"),
-            ":redirected", s("REDIRECTED"), ":one", n(1), ":le", s("RunDelivered"), ":led", s(data)))
+            ":redirected", s("REDIRECTED"), ":one", n(1),
+            ":now", s(java.time.Instant.now().toString()), ":le", s("RunDelivered"), ":led", s(data)))
         .build()).build(),
       TransactWriteItem.builder().update(Update.builder().tableName(table)
         .key(RunsKeys.alloc(bundleId))
@@ -42,11 +44,12 @@ public class DeliveryService {
       TransactWriteItem.builder().update(Update.builder().tableName(table)
         .key(RunsKeys.vol(volId))
         .updateExpression("SET activeClaims = activeClaims - :one")
+        .conditionExpression("activeClaims >= :one")   // never drive activeClaims negative
         .expressionAttributeValues(Map.of(":one", n(1)))
         .build()).build()
     ).build();
 
     try { ddb.transactWriteItems(tx); }
-    catch (TransactionCanceledException e) { throw new ApiError(409, "NOT_DELIVERABLE", "Run is not in PICKED_UP state"); }
+    catch (TransactionCanceledException e) { throw new ApiError(409, "NOT_DELIVERABLE", "Run is not in PICKED_UP or REDIRECTED state"); }
   }
 }

@@ -26,11 +26,11 @@ public class ReleaseService {
     var tx = TransactWriteItemsRequest.builder().transactItems(
       TransactWriteItem.builder().update(Update.builder().tableName(table)
         .key(RunsKeys.run(runId))
-        .updateExpression("SET #st = :rel, version = version + :one, lastEvent = :le, lastEventData = :led")
+        .updateExpression("SET #st = :rel, version = version + :one, updatedAt = :now, lastEvent = :le, lastEventData = :led")
         .conditionExpression("#st = :claimed")
         .expressionAttributeNames(Map.of("#st", "state"))
         .expressionAttributeValues(Map.of(":rel", s("RELEASED"), ":claimed", s("CLAIMED"),
-            ":one", n(1), ":le", s("RunReleased"), ":led", s(data)))
+            ":one", n(1), ":now", s(java.time.Instant.now().toString()), ":le", s("RunReleased"), ":led", s(data)))
         .build()).build(),
       TransactWriteItem.builder().update(Update.builder().tableName(table)
         .key(RunsKeys.alloc(bundleId))

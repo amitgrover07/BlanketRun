@@ -21,7 +21,7 @@ public class PickupService {
     String data = EventJson.data(Map.of("runId", runId));
     var values = new java.util.HashMap<String, software.amazon.awssdk.services.dynamodb.model.AttributeValue>(Map.of(
         ":picked", s("PICKED_UP"), ":claimed", s("CLAIMED"), ":org", s(actorOrgId),
-        ":one", n(1), ":le", s("RunPickedUp"), ":led", s(data)));
+        ":one", n(1), ":now", s(java.time.Instant.now().toString()), ":le", s("RunPickedUp"), ":led", s(data)));
     // A LEAD can confirm pickup for any run in their org; a volunteer only for their own run.
     String cond = "#st = :claimed AND orgId = :org";
     if (!isLead) { cond += " AND volunteerId = :actor"; values.put(":actor", s(actorId)); }
@@ -29,7 +29,7 @@ public class PickupService {
       ddb.updateItem(UpdateItemRequest.builder().tableName(table)
           .key(RunsKeys.run(runId))
           .updateExpression("SET #st = :picked, GSI2SK = :picked, version = version + :one, "
-              + "lastEvent = :le, lastEventData = :led")
+              + "updatedAt = :now, lastEvent = :le, lastEventData = :led")
           .conditionExpression(cond)
           .expressionAttributeNames(Map.of("#st", "state"))
           .expressionAttributeValues(values)
