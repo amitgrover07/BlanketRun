@@ -51,7 +51,7 @@ public class InventoryService {
     // Transactional outbox (architecture §4): event fields ride on the same write.
     ddb.putItem(PutItemRequest.builder().tableName(table).item(Map.ofEntries(
         Map.entry("PK", s("POINT#" + cmd.pointId())), Map.entry("SK", s("BUNDLE#" + bundleId)),
-        Map.entry("code", s(code)), Map.entry("orgId", s(cmd.orgId())),
+        Map.entry("code", s(code)), Map.entry("orgId", s(cmd.orgId())), Map.entry("cityId", s(cmd.cityId())),
         Map.entry("pointId", s(cmd.pointId())), Map.entry("items", AttributeValue.fromL(items)),
         Map.entry("qtyTotal", n(qtyTotal)), Map.entry("physicalStatus", s("AT_POINT")),
         Map.entry("version", n(1)), Map.entry("createdAt", s(now)), Map.entry("updatedAt", s(now)),

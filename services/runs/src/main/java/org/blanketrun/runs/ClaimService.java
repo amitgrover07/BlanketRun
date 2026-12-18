@@ -75,7 +75,8 @@ public class ClaimService {
       TransactWriteItem.builder().put(Put.builder().tableName(table)
         .item(Map.ofEntries(
           Map.entry("PK", s("RUN#" + runId)), Map.entry("SK", s("META")),
-          Map.entry("orgId", s(bundleOrg)), Map.entry("volunteerId", s(cmd.volunteerId())),
+          Map.entry("orgId", s(bundleOrg)), Map.entry("cityId", s(cmd.cityId())),
+          Map.entry("volunteerId", s(cmd.volunteerId())),
           Map.entry("bundleId", s(cmd.bundleId())), Map.entry("needId", s(cmd.needId())),
           Map.entry("qty", n(pledgeQty)), Map.entry("state", s("CLAIMED")),
           Map.entry("leaseExpiresAt", s(lease.toString())),

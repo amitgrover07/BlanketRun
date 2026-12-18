@@ -20,7 +20,7 @@ public class OrgService {
     String now = Instant.now().toString();
     var payload = new UserEventPayload(UserEventPayload.APPROVED, cmd.userId(), cmd.orgId(), cmd.maxClaims(), 1);
     putNew("USER#" + cmd.userId(), Map.ofEntries(
-        Map.entry("orgId", s(cmd.orgId())), Map.entry("role", s(cmd.role())),
+        Map.entry("orgId", s(cmd.orgId())), Map.entry("cityId", s(cmd.cityId())), Map.entry("role", s(cmd.role())),
         Map.entry("status", s("APPROVED")), Map.entry("maxClaims", n(cmd.maxClaims())),
         Map.entry("version", n(1)), Map.entry("updatedAt", s(now)),
         Map.entry("lastEvent", s(UserEventPayload.APPROVED)),
@@ -30,9 +30,9 @@ public class OrgService {
 
   public String registerPoint(RegisterPointCommand cmd) {
     String data = EventJson.data(Map.of("type", "CollectionPointRegistered", "pointId", cmd.pointId(),
-        "orgId", cmd.orgId(), "name", cmd.name(), "pointCode", cmd.pointCode()));
+        "orgId", cmd.orgId(), "cityId", cmd.cityId(), "name", cmd.name(), "pointCode", cmd.pointCode()));
     putNew("POINT#" + cmd.pointId(), Map.ofEntries(
-        Map.entry("orgId", s(cmd.orgId())), Map.entry("name", s(cmd.name())),
+        Map.entry("orgId", s(cmd.orgId())), Map.entry("cityId", s(cmd.cityId())), Map.entry("name", s(cmd.name())),
         Map.entry("pointCode", s(cmd.pointCode())), Map.entry("version", n(1)),
         Map.entry("lastEvent", s("CollectionPointRegistered")), Map.entry("lastEventData", s(data))), "POINT_EXISTS");
     return cmd.pointId();
@@ -41,9 +41,9 @@ public class OrgService {
   public String registerShelter(RegisterShelterCommand cmd) {
     // data carries shelter `type` — consumed by the fairness analytics (analytics/athena/fairness.sql).
     String data = EventJson.data(Map.of("type", cmd.type(), "shelterId", cmd.shelterId(),
-        "orgId", cmd.orgId(), "name", cmd.name()));
+        "orgId", cmd.orgId(), "cityId", cmd.cityId(), "name", cmd.name()));
     putNew("SHELTER#" + cmd.shelterId(), Map.ofEntries(
-        Map.entry("orgId", s(cmd.orgId())), Map.entry("name", s(cmd.name())),
+        Map.entry("orgId", s(cmd.orgId())), Map.entry("cityId", s(cmd.cityId())), Map.entry("name", s(cmd.name())),
         Map.entry("type", s(cmd.type())), Map.entry("addressVisibility", s("CLAIM_ONLY")),
         Map.entry("version", n(1)),
         Map.entry("lastEvent", s("ShelterRegistered")), Map.entry("lastEventData", s(data))), "SHELTER_EXISTS");

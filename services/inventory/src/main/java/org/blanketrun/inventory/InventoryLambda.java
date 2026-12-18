@@ -53,7 +53,8 @@ public class InventoryLambda implements RequestHandler<APIGatewayProxyRequestEve
       if (point == null) throw new ApiError(404, "UNKNOWN_POINT", "No such collection point");
       if (!point.orgId().equals(orgId)) throw new ApiError(403, "FORBIDDEN", "Different organisation");
       var lines = b.lines().stream().map(l -> new BundleLine(l.itemType(), l.size(), l.qty())).toList();
-      var events = service.createBundle(new CreateBundleCommand(b.pointId(), point.pointCode(), orgId, lines));
+      var events = service.createBundle(new CreateBundleCommand(b.pointId(), point.pointCode(), orgId,
+          Auth.cityId(claims), lines));
       return Http.json(201, Map.of("bundleId", events.get(0).bundleId()));
     } catch (ApiError e) {
       return Http.fromError(e);

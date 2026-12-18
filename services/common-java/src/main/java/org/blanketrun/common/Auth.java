@@ -21,6 +21,12 @@ public final class Auth {
   public static String sub(Map<String, Object> claims) { return str(claims, "sub"); }
   public static String orgId(Map<String, Object> claims) { return str(claims, "custom:orgId"); }
 
+  /** City from the token (`custom:cityId`), defaulting to the pilot zone when absent. */
+  public static String cityId(Map<String, Object> claims) {
+    Object v = claims.get("custom:cityId");
+    return v != null ? v.toString() : "del";
+  }
+
   /** Cognito puts groups in the `cognito:groups` claim (comma- or space-separated, or a list). */
   public static boolean hasGroup(Map<String, Object> claims, String group) {
     Object g = claims.get("cognito:groups");

@@ -42,7 +42,7 @@ public class NeedsLambda implements RequestHandler<APIGatewayProxyRequestEvent, 
       var claims = Auth.claims(req);
       Auth.requireGroup(claims, "SHELTER");
       String orgId = Auth.orgId(claims);
-      String cityId = String.valueOf(claims.getOrDefault("custom:cityId", "del"));
+      String cityId = Auth.cityId(claims);
       Body b = JSON.readValue(req.getBody(), Body.class);
       validate(b);
       // Cross-tenant IDOR guard: the shelter must exist in this org's registry.

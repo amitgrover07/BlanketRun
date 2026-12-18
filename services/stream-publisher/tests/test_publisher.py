@@ -19,6 +19,15 @@ def test_builds_entry_for_event_write():
     assert d["orgId"] == "org1" and d["data"]["needId"] == "need1" and d["data"]["requested"] == 25
 
 
+def test_forwards_city_id():
+    sink = []
+    img = {"lastEvent": {"S": "RunClaimed"},
+           "lastEventData": {"S": json.dumps({"runId": "r1"})},
+           "orgId": {"S": "org1"}, "cityId": {"S": "ncr"}, "createdAt": {"S": "2027-01-01T00:00:00Z"}}
+    record_handler(rec(img), sink, source="s", bus="b")
+    assert json.loads(sink[0]["Detail"])["cityId"] == "ncr"
+
+
 def test_skips_non_event_write():
     sink = []
     record_handler(rec({"foo": {"S": "bar"}}), sink, source="s", bus="b")

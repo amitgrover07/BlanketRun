@@ -119,6 +119,7 @@ Every P1 item is accurate and already enumerated in `DEPLOY-RUNBOOK.md → Gaps`
 | P0-4 | `DeliveryService` accepts `REDIRECTED`; `RedirectService` now requires `PICKED_UP` (no CLAIMED bypass); `ReconciliationService` counts `REDIRECTED` and adds the PLEDGE `remaining = requested − pledged − received` drift check. Tests added (deliver-after-redirect, pledge drift). |
 | P0-5 | `getStock` counts only `AT_POINT` bundles. (GSI staleness stays deferred — serves not-yet-built query endpoints.) |
 | P0-8 | publisher carries `cityId`; `wvwd.sql` excludes receipts after `NeedCancelled`. (Firehose flatten transform stays a deploy gap.) |
+| cityId plumbing (re-audit) | `custom:cityId` now flows JWT → `Auth.cityId` → every command (backward-compat aux constructors) → RUN/BUNDLE/USER/POINT/SHELTER items + registry event data; publisher envelope `cityId` populated for all event families, not just Needs. |
 | P0-9 | `Simulator` now drives claim → pickup → deliver → confirmReceipt (full lifecycle). |
 | Frontend | `Outbox.flush()` pulls server state before replaying (architecture §8). Test added. |
 

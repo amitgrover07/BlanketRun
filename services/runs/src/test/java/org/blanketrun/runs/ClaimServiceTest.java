@@ -83,6 +83,13 @@ class ClaimServiceTest {
     assertEquals("AVAILABLE", get(RunsKeys.alloc("b1")).get("status").s());
   }
 
+  @Test void cityIdPersistedOnRunFromCommand() {
+    var svc = new ClaimService(db.client(), table, 60, new NoopLeaseScheduler());
+    var res = svc.claim(new ClaimCommand("b1", "n1", "u1", "org1", "ncr", 0));   // explicit city
+    assertEquals("ncr", get(RunsKeys.run(res.runId())).get("cityId").s());
+    assertTrue(get(RunsKeys.run(res.runId())).get("lastEventData").s().length() > 0);
+  }
+
   @Test void missingBundleIs404() {
     var svc = new ClaimService(db.client(), table, 60, new NoopLeaseScheduler());
     var ex = assertThrows(org.blanketrun.common.ApiError.class,

@@ -429,3 +429,9 @@ Acknowledged, NOT changed this pass (justified):
 - Walk-in receipt while CLAIMED lowering aggregate `pledged` → a later expire/release (`pledged >= :q`) could cancel and strand the run: real, but tied to the deferred per-run receipt attribution (confirmReceipt eventId outbox). Not triggered today (confirmReceipt emits no NeedReceived).
 - received() 4-retry silent drop / out-of-order needVersion skip: same deferral (per-event eventId); per-item Stream ordering makes it non-issue in the wired path.
 - Simulator mid-route NeedChanged + redirect: test-realism enhancement, not a correctness bug.
+
+## cityId plumbing (2026-12-18)
+- `custom:cityId` now flows from the JWT through the whole command layer: `Auth.cityId(claims)` (default "del") → handlers → commands → items.
+- Commands gained a `cityId` field with a backward-compatible auxiliary constructor (defaults "del"), so all ~38 existing call sites compile unchanged; only the handlers (Claim/Inventory/Needs) set the real token city.
+- Persisted on RUN/BUNDLE/USER/POINT/SHELTER items (top-level attr the publisher envelope reads) + added to CollectionPointRegistered/ShelterRegistered event data. Every event family now carries cityId, not just Needs.
+- Verified: Java 93 (+cityId persistence test), publisher 7 (+cityId forward test) green.

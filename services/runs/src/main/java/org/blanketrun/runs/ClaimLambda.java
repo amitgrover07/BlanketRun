@@ -34,7 +34,8 @@ public class ClaimLambda implements RequestHandler<APIGatewayProxyRequestEvent, 
       String userId = Auth.sub(claims);
       String orgId = Auth.orgId(claims);
       Body b = JSON.readValue(req.getBody(), Body.class);
-      var res = service.claim(new ClaimCommand(b.bundleId(), b.needId(), userId, orgId, b.qtyMin()));
+      var res = service.claim(new ClaimCommand(b.bundleId(), b.needId(), userId, orgId,
+          Auth.cityId(claims), b.qtyMin()));
       return Http.json(201, res);
     } catch (ApiError e) {
       return Http.fromError(e);
