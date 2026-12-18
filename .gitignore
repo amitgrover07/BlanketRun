@@ -3,3 +3,5 @@ node_modules/
 amplify_outputs.json
 cdk.out/
 *.class
+hs_err_pid*.log
+replay_pid*.log
