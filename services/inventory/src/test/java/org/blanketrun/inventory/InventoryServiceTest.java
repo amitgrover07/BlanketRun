@@ -40,6 +40,14 @@ class InventoryServiceTest {
     assertEquals("15", item.get("qtyTotal").n());
   }
 
+  @Test void createWritesOutboxFields() {
+    var out = svc.createBundle(new CreateBundleCommand("p1", "LN", "org1",
+        List.of(new BundleLine("BLANKET", "ADULT", 10))));
+    var item = getBundle("p1", out.get(0).bundleId());
+    assertEquals("BundleCreated", item.get("lastEvent").s());
+    assertTrue(item.get("lastEventData").s().contains("\"qtyTotal\":10"), item.get("lastEventData").s());
+  }
+
   @Test void voidSetsStatusAndEmits() {
     var created = svc.createBundle(new CreateBundleCommand("p1", "LN", "org1",
         List.of(new BundleLine("BLANKET", "ADULT", 10))));

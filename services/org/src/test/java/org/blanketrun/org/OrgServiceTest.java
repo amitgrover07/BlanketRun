@@ -37,6 +37,15 @@ class OrgServiceTest {
     assertEquals("org1", item.get("orgId").s());
   }
 
+  @Test void writesOutboxFields() {
+    svc.approveUser(new ApproveUserCommand("u1", "org1", "VOLUNTEER", 2));
+    assertEquals("UserApproved", get(OrgKeys.user("u1")).get("lastEvent").s());
+    svc.registerShelter(new RegisterShelterCommand("s9", "org1", "Women's Home", "WOMEN"));
+    var sh = get(OrgKeys.shelter("s9"));
+    assertEquals("ShelterRegistered", sh.get("lastEvent").s());
+    assertTrue(sh.get("lastEventData").s().contains("\"type\":\"WOMEN\""), sh.get("lastEventData").s());
+  }
+
   @Test void registerPointPersists() {
     String id = svc.registerPoint(new RegisterPointCommand("p1", "org1", "Lajpat RWA", "LN"));
     assertEquals("p1", id);

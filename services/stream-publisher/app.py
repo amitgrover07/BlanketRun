@@ -11,6 +11,7 @@ import uuid
 ALLOWED_DETAIL_TYPES = {
     "NeedPosted", "NeedChanged", "NeedCancelled", "NeedReceived",
     "BundleCreated", "BundleVoided", "BundleAdjusted", "UserApproved",
+    "ShelterRegistered", "CollectionPointRegistered",
     "RunClaimed", "RunReleased", "RunExpired", "RunPickedUp",
     "RunDelivered", "RunRedirected", "RunNeedsAttention",
 }

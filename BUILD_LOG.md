@@ -357,3 +357,8 @@ Running record of what has been built, verified, and deferred. One entry per tas
 - `analytics/athena/`: event-lake table DDL + `wvwd.sql` (North Star: received vs open need ≤48h) + `fairness.sql` (G4 underserved vs overall fill).
 - `docs/DEPLOY-RUNBOOK.md`: ordered AWS deploy checklist (account → live) with the exact "mechanical bucket" gaps listed.
 - Custom-metric emission (Powertools EMF) is the one runtime wiring the dashboard needs — documented as a deploy gap.
+
+## Slice O — Outbox emission on create producers (2026-12-18)
+- Transactional-outbox fields (`lastEvent`/`lastEventData`) now on every CREATE producer so all projections fire from the real stream on deploy: Inventory `createBundle` (BundleCreated), Org `approveUser` (UserApproved), `registerShelter` (ShelterRegistered — consumed by fairness.sql), `registerPoint` (CollectionPointRegistered). Stream-publisher allowlist extended with the two registry events.
+- Verified: Inventory 6/6, Org 5/5, publisher 4/4; Java suite 70 green.
+- Remaining mechanical (documented): outbox on the UPDATE mutations (needs update/cancel/receipt, inventory void/adjust) — they carry a monotonic version, so the cleanest form adds an expectedVersion to confirmReceipt; not done this slice to avoid churning the simulator/test signatures.

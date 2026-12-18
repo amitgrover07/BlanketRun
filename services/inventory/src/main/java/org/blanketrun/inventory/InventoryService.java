@@ -1,6 +1,7 @@
 package org.blanketrun.inventory;
 import org.blanketrun.common.ApiError;
 import org.blanketrun.common.BundleEventPayload;
+import org.blanketrun.common.EventJson;
 import org.blanketrun.common.Ulid;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.*;
@@ -27,15 +28,19 @@ public class InventoryService {
       items.add(AttributeValue.fromM(Map.of(
           "type", s(l.itemType()), "size", s(l.size()), "qty", n(l.qty()))));
     }
+    var payload = new BundleEventPayload(BundleEventPayload.CREATED, bundleId,
+        cmd.orgId(), cmd.pointId(), qtyTotal, 1);
+    // Transactional outbox (architecture §4): event fields ride on the same write.
     ddb.putItem(PutItemRequest.builder().tableName(table).item(Map.ofEntries(
         Map.entry("PK", s("POINT#" + cmd.pointId())), Map.entry("SK", s("BUNDLE#" + bundleId)),
         Map.entry("code", s(code)), Map.entry("orgId", s(cmd.orgId())),
         Map.entry("pointId", s(cmd.pointId())), Map.entry("items", AttributeValue.fromL(items)),
         Map.entry("qtyTotal", n(qtyTotal)), Map.entry("physicalStatus", s("AT_POINT")),
-        Map.entry("version", n(1)), Map.entry("createdAt", s(now)), Map.entry("updatedAt", s(now)))).build());
+        Map.entry("version", n(1)), Map.entry("createdAt", s(now)), Map.entry("updatedAt", s(now)),
+        Map.entry("lastEvent", s(BundleEventPayload.CREATED)),
+        Map.entry("lastEventData", s(EventJson.data(payload))))).build());
 
-    return List.of(new BundleEventPayload(BundleEventPayload.CREATED, bundleId,
-        cmd.orgId(), cmd.pointId(), qtyTotal, 1));
+    return List.of(payload);
   }
 
   public List<BundleEventPayload> voidBundle(String pointId, String bundleId, String reason, int expectedVersion) {
