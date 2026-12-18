@@ -36,7 +36,7 @@ class RunLifecycleTest {
 
   @Test void claimPickupDeliver() {
     String runId = claim();
-    new PickupService(db.client(), table).pickup("org1", runId);
+    new PickupService(db.client(), table).pickup("u1", "org1", false, runId);
     assertEquals("PICKED_UP", get(RunsKeys.run(runId)).get("state").s());
 
     new DeliveryService(db.client(), table).deliver("u1", runId);
@@ -47,15 +47,15 @@ class RunLifecycleTest {
 
   @Test void deliverByNonOwnerForbidden() {
     String runId = claim();
-    new PickupService(db.client(), table).pickup("org1", runId);
+    new PickupService(db.client(), table).pickup("u1", "org1", false, runId);
     var ex = assertThrows(ApiError.class, () -> new DeliveryService(db.client(), table).deliver("u2", runId));
     assertEquals(403, ex.status);
   }
 
   @Test void pickupRequiresClaimedState() {
     String runId = claim();
-    new PickupService(db.client(), table).pickup("org1", runId);
-    var ex = assertThrows(ApiError.class, () -> new PickupService(db.client(), table).pickup("org1", runId));
+    new PickupService(db.client(), table).pickup("u1", "org1", false, runId);
+    var ex = assertThrows(ApiError.class, () -> new PickupService(db.client(), table).pickup("u1", "org1", false, runId));
     assertEquals(409, ex.status);   // already picked up
   }
 

@@ -22,10 +22,18 @@ public final class Auth {
   public static String orgId(Map<String, Object> claims) { return str(claims, "custom:orgId"); }
 
   /** Cognito puts groups in the `cognito:groups` claim (comma- or space-separated, or a list). */
-  public static void requireGroup(Map<String, Object> claims, String group) {
+  public static boolean hasGroup(Map<String, Object> claims, String group) {
     Object g = claims.get("cognito:groups");
-    boolean ok = g != null && g.toString().contains(group);
-    if (!ok) throw new ApiError(403, "FORBIDDEN", "Requires role " + group);
+    return g != null && g.toString().contains(group);
+  }
+
+  public static void requireGroup(Map<String, Object> claims, String group) {
+    if (!hasGroup(claims, group)) throw new ApiError(403, "FORBIDDEN", "Requires role " + group);
+  }
+
+  public static void requireAnyGroup(Map<String, Object> claims, String... groups) {
+    for (String g : groups) if (hasGroup(claims, g)) return;
+    throw new ApiError(403, "FORBIDDEN", "Requires one of the allowed roles");
   }
 
   private static String str(Map<String, Object> claims, String key) {

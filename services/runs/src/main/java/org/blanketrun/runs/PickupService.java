@@ -17,20 +17,25 @@ public class PickupService {
    * isolation). Pickup-CODE verification against pickupCodeHash is deferred until the code-delivery
    * path exists (ClaimService hashes the code and does not yet surface the plaintext to anyone).
    */
-  public void pickup(String actorOrgId, String runId) {
+  public void pickup(String actorId, String actorOrgId, boolean isLead, String runId) {
     String data = EventJson.data(Map.of("runId", runId));
+    var values = new java.util.HashMap<String, software.amazon.awssdk.services.dynamodb.model.AttributeValue>(Map.of(
+        ":picked", s("PICKED_UP"), ":claimed", s("CLAIMED"), ":org", s(actorOrgId),
+        ":one", n(1), ":le", s("RunPickedUp"), ":led", s(data)));
+    // A LEAD can confirm pickup for any run in their org; a volunteer only for their own run.
+    String cond = "#st = :claimed AND orgId = :org";
+    if (!isLead) { cond += " AND volunteerId = :actor"; values.put(":actor", s(actorId)); }
     try {
       ddb.updateItem(UpdateItemRequest.builder().tableName(table)
           .key(RunsKeys.run(runId))
           .updateExpression("SET #st = :picked, GSI2SK = :picked, version = version + :one, "
               + "lastEvent = :le, lastEventData = :led")
-          .conditionExpression("#st = :claimed AND orgId = :org")
+          .conditionExpression(cond)
           .expressionAttributeNames(Map.of("#st", "state"))
-          .expressionAttributeValues(Map.of(":picked", s("PICKED_UP"), ":claimed", s("CLAIMED"),
-              ":org", s(actorOrgId), ":one", n(1), ":le", s("RunPickedUp"), ":led", s(data)))
+          .expressionAttributeValues(values)
           .build());
     } catch (ConditionalCheckFailedException e) {
-      throw new ApiError(409, "NOT_CLAIMED", "Run is not in CLAIMED state or wrong organisation");
+      throw new ApiError(409, "NOT_CLAIMED", "Run not claimable by this actor (state/org/owner mismatch)");
     }
   }
 }

@@ -388,3 +388,9 @@ Running record of what has been built, verified, and deferred. One entry per tas
 - Security follow-up: `PickupService.pickup(actorOrgId, runId)` now org-scoped (condition `orgId = :org`); pickup-code verification still deferred (plaintext code not yet surfaced by ClaimService).
 - Verified: Needs 9, Inventory 9 (incl. cross-org 403 / unknown 404 / bad-input 400), run lifecycle 5; Java suite 86 green.
 - Remaining: ProjectionHandler dispatch of ShelterRegistered/CollectionPointRegistered into Needs/Inventory projectors (deploy wiring); pickup-code delivery + verification.
+
+## Slice T — Run-lifecycle HTTP handlers (2026-12-18)
+- `PickupLambda` / `DeliveryLambda` / `ReleaseLambda` over the Slice-R services; shared `Handlers.pathRunId`. Role gates: pickup allows LEAD or VOLUNTEER; delivery/release VOLUNTEER (owner-authorized).
+- Security follow-up: `PickupService.pickup(actorId, actorOrgId, isLead, runId)` — a non-lead can only pick up their OWN run (`volunteerId = :actor`), a LEAD any run in their org; org condition always. `Auth` gains `hasGroup`/`requireAnyGroup`.
+- Verified: LifecycleHandlersTest 3/3 (pickup→deliver, release, non-role 403); Java suite 89 green.
+- The volunteer flow is now callable end-to-end over HTTP: claim → pickup → deliver (and release / redirect).
