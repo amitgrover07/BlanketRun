@@ -15,6 +15,20 @@ public class NeedsService {
 
   public NeedsService(DynamoDbClient ddb, String table) { this.ddb = ddb; this.table = table; }
 
+  /** orgId of the shelter from the local registry copy, or null if unknown (for the IDOR guard). */
+  public String shelterOrg(String shelterId) {
+    var item = ddb.getItem(GetItemRequest.builder().tableName(table)
+        .key(NeedsKeys.shelter(shelterId)).consistentRead(true).build()).item();
+    return (item == null || item.isEmpty() || item.get("orgId") == null) ? null : item.get("orgId").s();
+  }
+
+  /** Project a ShelterRegistered event into the local shelter copy (idempotent upsert). */
+  public void applyShelterRegistered(String shelterId, String orgId, String type, String name) {
+    ddb.putItem(PutItemRequest.builder().tableName(table).item(Map.ofEntries(
+        Map.entry("PK", s("SHELTER#" + shelterId)), Map.entry("SK", s("META")),
+        Map.entry("orgId", s(orgId)), Map.entry("type", s(type)), Map.entry("name", s(name)))).build());
+  }
+
   public List<NeedEventPayload> postNeeds(PostNeedsCommand cmd) {
     String requestId = "req_" + Ulid.next();
     String now = Instant.now().toString();

@@ -381,3 +381,10 @@ Running record of what has been built, verified, and deferred. One entry per tas
 ### 2026-12-18 — Security follow-up: handler validation + IDOR note (automated review, 2 HIGH + 2 MEDIUM)
 - Input validation added to NeedsLambda/InventoryLambda: itemType enum, urgency enum, qty/requested in [1,1000], non-empty bounded lines → 400 on bad input (closes the MEDIUM findings).
 - HIGH cross-tenant IDOR (body shelterId/pointId could reference another org): mitigated now (orgId stamped from the token, so nothing cross-org is claimable); full ownership check requires the Needs/Inventory shelter/point **local-copy projection** — documented as that slice's acceptance criterion.
+
+## Slice S — Registry projections + IDOR close (2026-12-18)
+- Needs/Inventory now keep a local registry copy (arch §3): `NeedsService.applyShelterRegistered` + `shelterOrg`; `InventoryService.applyPointRegistered` + `pointInfo` (projected from Org's ShelterRegistered/CollectionPointRegistered on deploy).
+- HIGH IDOR CLOSED: `NeedsLambda`/`InventoryLambda` verify the shelterId/pointId exists in the caller's org (403 cross-org, 404 unknown); bundle pointCode now taken from the authoritative stored record, not the body.
+- Security follow-up: `PickupService.pickup(actorOrgId, runId)` now org-scoped (condition `orgId = :org`); pickup-code verification still deferred (plaintext code not yet surfaced by ClaimService).
+- Verified: Needs 9, Inventory 9 (incl. cross-org 403 / unknown 404 / bad-input 400), run lifecycle 5; Java suite 86 green.
+- Remaining: ProjectionHandler dispatch of ShelterRegistered/CollectionPointRegistered into Needs/Inventory projectors (deploy wiring); pickup-code delivery + verification.

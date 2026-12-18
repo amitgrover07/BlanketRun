@@ -17,6 +17,24 @@ public class InventoryService {
 
   public InventoryService(DynamoDbClient ddb, String table) { this.ddb = ddb; this.table = table; }
 
+  public record PointInfo(String orgId, String pointCode) {}
+
+  /** Point from the local registry copy, or null if unknown (for the IDOR guard + authoritative pointCode). */
+  public PointInfo pointInfo(String pointId) {
+    var item = ddb.getItem(GetItemRequest.builder().tableName(table)
+        .key(InventoryKeys.point(pointId)).consistentRead(true).build()).item();
+    if (item == null || item.isEmpty() || item.get("orgId") == null) return null;
+    return new PointInfo(item.get("orgId").s(),
+        item.get("pointCode") != null ? item.get("pointCode").s() : "");
+  }
+
+  /** Project a CollectionPointRegistered event into the local point copy (idempotent upsert). */
+  public void applyPointRegistered(String pointId, String orgId, String name, String pointCode) {
+    ddb.putItem(PutItemRequest.builder().tableName(table).item(Map.ofEntries(
+        Map.entry("PK", s("POINT#" + pointId)), Map.entry("SK", s("META")),
+        Map.entry("orgId", s(orgId)), Map.entry("name", s(name)), Map.entry("pointCode", s(pointCode)))).build());
+  }
+
   public List<BundleEventPayload> createBundle(CreateBundleCommand cmd) {
     String bundleId = "b_" + Ulid.next();
     String code = cmd.pointCode() + "-" + String.format("%04d", RAND.nextInt(10000));

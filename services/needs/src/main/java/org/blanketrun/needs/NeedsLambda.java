@@ -45,8 +45,10 @@ public class NeedsLambda implements RequestHandler<APIGatewayProxyRequestEvent, 
       String cityId = String.valueOf(claims.getOrDefault("custom:cityId", "del"));
       Body b = JSON.readValue(req.getBody(), Body.class);
       validate(b);
-      // NOTE: cross-tenant IDOR guard (verify shelterId belongs to orgId) requires the Needs
-      // shelter local-copy projection (deferred); orgId is stamped from the token meanwhile.
+      // Cross-tenant IDOR guard: the shelter must exist in this org's registry.
+      String shelterOrg = service.shelterOrg(b.shelterId());
+      if (shelterOrg == null) throw new ApiError(404, "UNKNOWN_SHELTER", "No such shelter");
+      if (!shelterOrg.equals(orgId)) throw new ApiError(403, "FORBIDDEN", "Different organisation");
       var events = service.postNeeds(new PostNeedsCommand(b.shelterId(), orgId, cityId,
           List.of(new NeedLine(b.itemType(), b.size(), b.requested(), b.urgency()))));
       return Http.json(201, Map.of("needIds", events.stream().map(NeedEventPayload::needId).toList()));

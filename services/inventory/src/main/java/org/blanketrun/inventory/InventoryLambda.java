@@ -47,10 +47,13 @@ public class InventoryLambda implements RequestHandler<APIGatewayProxyRequestEve
       String orgId = Auth.orgId(claims);
       Body b = JSON.readValue(req.getBody(), Body.class);
       validate(b);
-      // NOTE: cross-tenant IDOR guard (verify pointId belongs to orgId) requires the Inventory
-      // point local-copy projection (deferred); orgId is stamped from the token meanwhile.
+      // Cross-tenant IDOR guard: the point must exist in this org's registry; pointCode is taken
+      // from the authoritative stored record, not the request body.
+      var point = service.pointInfo(b.pointId());
+      if (point == null) throw new ApiError(404, "UNKNOWN_POINT", "No such collection point");
+      if (!point.orgId().equals(orgId)) throw new ApiError(403, "FORBIDDEN", "Different organisation");
       var lines = b.lines().stream().map(l -> new BundleLine(l.itemType(), l.size(), l.qty())).toList();
-      var events = service.createBundle(new CreateBundleCommand(b.pointId(), b.pointCode(), orgId, lines));
+      var events = service.createBundle(new CreateBundleCommand(b.pointId(), point.pointCode(), orgId, lines));
       return Http.json(201, Map.of("bundleId", events.get(0).bundleId()));
     } catch (ApiError e) {
       return Http.fromError(e);

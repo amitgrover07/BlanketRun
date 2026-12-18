@@ -8,4 +8,8 @@ public final class InventoryKeys {
     return Map.of("PK", Av.s("POINT#" + pointId), "SK", Av.s("BUNDLE#" + bundleId));
   }
   public static String pointPk(String pointId) { return "POINT#" + pointId; }
+  /** Local copy of the point registry (projected from Org's CollectionPointRegistered). */
+  public static Map<String,AttributeValue> point(String pointId) {
+    return Map.of("PK", Av.s("POINT#" + pointId), "SK", Av.s("META"));
+  }
 }

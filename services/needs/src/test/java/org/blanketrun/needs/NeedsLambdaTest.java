@@ -10,10 +10,12 @@ class NeedsLambdaTest {
   @BeforeAll static void up() { db = LocalDynamo.start(); }
   @AfterAll static void down() { db.stop(); }
 
-  String table; NeedsLambda lambda;
+  String table; NeedsLambda lambda; NeedsService svc;
   @BeforeEach void fresh() {
     table = "nl_" + System.nanoTime(); db.createTable(table);
-    lambda = new NeedsLambda(new NeedsService(db.client(), table));
+    svc = new NeedsService(db.client(), table);
+    svc.applyShelterRegistered("s1", "org1", "MEN", "Shelter 1");   // registry copy for org1
+    lambda = new NeedsLambda(svc);
   }
   static APIGatewayProxyRequestEvent req(Map<String,Object> claims, String body) {
     var ctx = new APIGatewayProxyRequestEvent.ProxyRequestContext();
@@ -27,6 +29,28 @@ class NeedsLambdaTest {
         "{\"shelterId\":\"s1\",\"itemType\":\"BLANKET\",\"size\":\"ADULT\",\"requested\":25,\"urgency\":\"TONIGHT\"}"), null);
     assertEquals(201, r.getStatusCode());
     assertTrue(r.getBody().contains("needIds"));
+  }
+
+  @Test void crossOrgShelterIs403() {
+    svc.applyShelterRegistered("s2", "org2", "MEN", "Other org shelter");
+    var r = lambda.handleRequest(req(
+        Map.of("sub", "c1", "custom:orgId", "org1", "cognito:groups", "SHELTER"),
+        "{\"shelterId\":\"s2\",\"itemType\":\"BLANKET\",\"size\":\"ADULT\",\"requested\":25,\"urgency\":\"TONIGHT\"}"), null);
+    assertEquals(403, r.getStatusCode());
+  }
+
+  @Test void unknownShelterIs404() {
+    var r = lambda.handleRequest(req(
+        Map.of("sub", "c1", "custom:orgId", "org1", "cognito:groups", "SHELTER"),
+        "{\"shelterId\":\"nope\",\"itemType\":\"BLANKET\",\"size\":\"ADULT\",\"requested\":25,\"urgency\":\"TONIGHT\"}"), null);
+    assertEquals(404, r.getStatusCode());
+  }
+
+  @Test void badInputIs400() {
+    var r = lambda.handleRequest(req(
+        Map.of("sub", "c1", "custom:orgId", "org1", "cognito:groups", "SHELTER"),
+        "{\"shelterId\":\"s1\",\"itemType\":\"ROCKET\",\"size\":\"ADULT\",\"requested\":25,\"urgency\":\"TONIGHT\"}"), null);
+    assertEquals(400, r.getStatusCode());
   }
 
   @Test void nonShelterIs403() {

@@ -12,20 +12,25 @@ public class PickupService {
   private final String table;
   public PickupService(DynamoDbClient ddb, String table) { this.ddb = ddb; this.table = table; }
 
-  public void pickup(String runId) {
+  /**
+   * CLAIMED -> PICKED_UP. The actor (LEAD or the volunteer) must be in the run's org (tenant
+   * isolation). Pickup-CODE verification against pickupCodeHash is deferred until the code-delivery
+   * path exists (ClaimService hashes the code and does not yet surface the plaintext to anyone).
+   */
+  public void pickup(String actorOrgId, String runId) {
     String data = EventJson.data(Map.of("runId", runId));
     try {
       ddb.updateItem(UpdateItemRequest.builder().tableName(table)
           .key(RunsKeys.run(runId))
           .updateExpression("SET #st = :picked, GSI2SK = :picked, version = version + :one, "
               + "lastEvent = :le, lastEventData = :led")
-          .conditionExpression("#st = :claimed")
+          .conditionExpression("#st = :claimed AND orgId = :org")
           .expressionAttributeNames(Map.of("#st", "state"))
           .expressionAttributeValues(Map.of(":picked", s("PICKED_UP"), ":claimed", s("CLAIMED"),
-              ":one", n(1), ":le", s("RunPickedUp"), ":led", s(data)))
+              ":org", s(actorOrgId), ":one", n(1), ":le", s("RunPickedUp"), ":led", s(data)))
           .build());
     } catch (ConditionalCheckFailedException e) {
-      throw new ApiError(409, "NOT_CLAIMED", "Run is not in CLAIMED state");
+      throw new ApiError(409, "NOT_CLAIMED", "Run is not in CLAIMED state or wrong organisation");
     }
   }
 }

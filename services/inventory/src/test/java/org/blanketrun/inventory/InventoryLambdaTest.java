@@ -10,10 +10,12 @@ class InventoryLambdaTest {
   @BeforeAll static void up() { db = LocalDynamo.start(); }
   @AfterAll static void down() { db.stop(); }
 
-  String table; InventoryLambda lambda;
+  String table; InventoryLambda lambda; InventoryService svc;
   @BeforeEach void fresh() {
     table = "il_" + System.nanoTime(); db.createTable(table);
-    lambda = new InventoryLambda(new InventoryService(db.client(), table));
+    svc = new InventoryService(db.client(), table);
+    svc.applyPointRegistered("p1", "org1", "Point 1", "LN");   // registry copy for org1
+    lambda = new InventoryLambda(svc);
   }
   static APIGatewayProxyRequestEvent req(Map<String,Object> claims, String body) {
     var ctx = new APIGatewayProxyRequestEvent.ProxyRequestContext();
@@ -27,6 +29,21 @@ class InventoryLambdaTest {
         "{\"pointId\":\"p1\",\"pointCode\":\"LN\",\"lines\":[{\"itemType\":\"BLANKET\",\"size\":\"ADULT\",\"qty\":10}]}"), null);
     assertEquals(201, r.getStatusCode());
     assertTrue(r.getBody().contains("bundleId"));
+  }
+
+  @Test void crossOrgPointIs403() {
+    svc.applyPointRegistered("p2", "org2", "Other org point", "XX");
+    var r = lambda.handleRequest(req(
+        Map.of("sub", "l1", "custom:orgId", "org1", "cognito:groups", "LEAD"),
+        "{\"pointId\":\"p2\",\"pointCode\":\"LN\",\"lines\":[{\"itemType\":\"BLANKET\",\"size\":\"ADULT\",\"qty\":10}]}"), null);
+    assertEquals(403, r.getStatusCode());
+  }
+
+  @Test void unknownPointIs404() {
+    var r = lambda.handleRequest(req(
+        Map.of("sub", "l1", "custom:orgId", "org1", "cognito:groups", "LEAD"),
+        "{\"pointId\":\"nope\",\"pointCode\":\"LN\",\"lines\":[{\"itemType\":\"BLANKET\",\"size\":\"ADULT\",\"qty\":10}]}"), null);
+    assertEquals(404, r.getStatusCode());
   }
 
   @Test void nonLeadIs403() {
