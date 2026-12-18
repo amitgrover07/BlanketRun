@@ -344,3 +344,9 @@ Running record of what has been built, verified, and deferred. One entry per tas
 - Finding: expiring an overdue lease mid-count could mask a real double-claim.
 - Fix: two passes — pass 1 counts active runs per bundle from the scanned snapshot and flags >1 (detection); pass 2 expires overdue leases (remediation). Remediation never affects the violation count.
 - Verified: ReconciliationServiceTest 3/3; Java suite 67 green.
+
+## Slice M — Delhi pilot simulator (2026-12-18)
+- `services/runs/src/test/.../sim/Simulator.java`: drives the REAL services (Org/Inventory/Needs/Claim/Expire/Reconciliation + projector) over embedded DynamoDB Local — seeds 10 points, 20 shelters (4 women / 4 family / 12 men), 40 volunteers; runs 7 nights of cold-curve demand with claim contention, no-shows, deliveries; measures North Star + guardrails. (Java, not the Python stub the impl-guide sketched, so it exercises the actual consistency core.)
+- Result (seed 42): WVWD 240; double-claims 0 (G1); wasted-trip rate 3.7% (< 10% G6); fairness 0.93x (>= 0.9 G4).
+- Verified: SimulatorTest asserts G1=0, WVWD>0, wasted<=10%; Java suite 68 green.
+- Deferred: geo/distance + the Python matching scorer in the loop; richer demand model; CSV export.
