@@ -410,3 +410,10 @@ Audited RECTIFICATION-SPEC.md against code (docs/RECTIFICATION-AUDIT.md), then f
 - Frontend: Outbox.flush() pulls server state before replay (architecture §8).
 - NOT changed: P0-2 data.orgId null (envelope orgId is authoritative; cosmetic) + confirmReceipt outbox (deferred, needs per-event id); P0-6/7, GSI-for-queries, P1/P2 (deploy/feature work).
 - Verified: Java 92, publisher 6, web 6 — all green.
+
+### 2026-12-18 — Security follow-up: receipt projection CAS + negative-pledge guards (automated review, 2 MEDIUM)
+- `RunsProjector.received`: read-then-write replaced with compare-and-set (condition on read pledged/received/remaining + needVersion idempotency check + bounded retry) — TOCTOU-safe, never silently drops a non-stale event.
+- `ExpireService`/`ReleaseService` pledge release guarded `pledged >= :q` (never negative; RedirectService already had it).
+- `ReconciliationService` also flags negative `pledged`/`remaining`.
+- Deferred (documented): per-run receipt attribution (release the specific run's pledge) needs the confirmReceipt outbox with a receipt eventId/runId — tied to the deferred receipt-event wiring.
+- Verified: Java 92 green.

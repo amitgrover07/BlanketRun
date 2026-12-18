@@ -43,7 +43,7 @@ public class ReconciliationService {
       int pledged = Integer.parseInt(p.get("pledged").n());
       int received = Integer.parseInt(p.get("received").n());
       int remaining = Integer.parseInt(p.get("remaining").n());
-      if (remaining != requested - pledged - received) {
+      if (remaining != requested - pledged - received || pledged < 0 || remaining < 0) {
         violations.add(p.get("PK").s());   // "PLEDGE#<needId>"
       }
     }

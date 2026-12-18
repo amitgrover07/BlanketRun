@@ -117,20 +117,34 @@ public class RunsProjector {
 
   private void received(NeedEventPayload e) {
     // A receipt converts pledged (in-transit) items into received; only the unpledged (walk-in)
-    // portion reduces the unmet `remaining`. Keeps remaining = requested - pledged - received exact
-    // (previously `remaining` was double-subtracted while `pledged` stayed, going negative).
-    var cur = ddb.getItem(GetItemRequest.builder().tableName(table)
-        .key(RunsKeys.pledge(e.needId())).consistentRead(true).build()).item();
-    if (cur == null || cur.isEmpty()) return;
-    int pledged = Integer.parseInt(cur.get("pledged").n());
-    int remaining = Integer.parseInt(cur.get("remaining").n());
-    int received = Integer.parseInt(cur.get("received").n());
-    int d = e.receivedDelta();
-    int consumed = Math.min(d, pledged);
-    guardedUpdate(e,
-        "SET pledged = :p, received = :rc, remaining = :rem, needVersion = :v",
-        Map.of(":p", n(pledged - consumed), ":rc", n(received + d), ":rem", n(remaining - (d - consumed))),
-        Map.of());
+    // portion reduces the unmet `remaining`. Keeps remaining = requested - pledged - received exact.
+    // Compare-and-set on the read values (TOCTOU-safe) with an idempotency check on needVersion;
+    // retry on a concurrent change, drop (no-op) if the event was already applied.
+    for (int attempt = 0; attempt < 4; attempt++) {
+      var cur = ddb.getItem(GetItemRequest.builder().tableName(table)
+          .key(RunsKeys.pledge(e.needId())).consistentRead(true).build()).item();
+      if (cur == null || cur.isEmpty()) return;
+      int pledged = Integer.parseInt(cur.get("pledged").n());
+      int received = Integer.parseInt(cur.get("received").n());
+      int remaining = Integer.parseInt(cur.get("remaining").n());
+      var nvAttr = cur.get("needVersion");
+      if (nvAttr != null && Integer.parseInt(nvAttr.n()) >= e.version()) return;  // already applied
+      int d = e.receivedDelta();
+      int consumed = Math.min(d, pledged);
+      try {
+        ddb.updateItem(UpdateItemRequest.builder().tableName(table).key(RunsKeys.pledge(e.needId()))
+            .updateExpression("SET pledged = :p, received = :rc, remaining = :rem, needVersion = :v")
+            .conditionExpression("attribute_exists(PK) AND pledged = :op AND received = :orc AND remaining = :orem")
+            .expressionAttributeValues(Map.ofEntries(
+                Map.entry(":p", n(pledged - consumed)), Map.entry(":rc", n(received + d)),
+                Map.entry(":rem", n(remaining - (d - consumed))), Map.entry(":v", n(e.version())),
+                Map.entry(":op", n(pledged)), Map.entry(":orc", n(received)), Map.entry(":orem", n(remaining))))
+            .build());
+        return;  // applied
+      } catch (ConditionalCheckFailedException cas) {
+        // a concurrent write changed the pledge (or the event was already applied) -> re-read and retry
+      }
+    }
   }
 
   private void cancelled(NeedEventPayload e) {

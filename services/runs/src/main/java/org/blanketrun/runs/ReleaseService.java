@@ -42,6 +42,7 @@ public class ReleaseService {
       TransactWriteItem.builder().update(Update.builder().tableName(table)
         .key(RunsKeys.pledge(needId))
         .updateExpression("SET pledged = pledged - :q, remaining = remaining + :q")
+        .conditionExpression("pledged >= :q")   // never drive pledged negative
         .expressionAttributeValues(Map.of(":q", n(qty)))
         .build()).build(),
       TransactWriteItem.builder().update(Update.builder().tableName(table)
