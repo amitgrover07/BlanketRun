@@ -456,3 +456,23 @@ Acknowledged, NOT changed this pass (justified):
 - MEDIUM approval ignored: added `Auth.requireApproved(claims)` (403 NOT_APPROVED unless custom:status == APPROVED), wired into all 7 HTTP handlers. Tests gated with APPROVED; unapproved→403 proof tests added (ClaimLambda + HttpAuthTest).
 - MEDIUM ADMIN MFA: comment corrected — enforcement is DEFERRED to a pre-token-generation trigger (REQUIRED mode rejected: would force MFA on volunteers). Don't ship ADMIN routes before it.
 - Verified: Java 96, tsc 0.
+
+## Deploy wiring — Slices W/X/Y (2026-12-19)
+
+### Slice W — fat-jar packaging + full API routes
+- `maven-shade-plugin` centralized in parent `pluginManagement` (ServicesResourceTransformer to merge AWS SDK v2 `META-INF/services`); activated in runs/needs/inventory/org. Produces ~16 MB deployable jars (`<module>-1.0.0.jar`) with deps bundled. org has no Lambda but is shaded harmlessly.
+- `api-stack.ts` `buildApi` rewritten: a `javaFn` helper (JAVA_21, ARM64, SnapStart ON_PUBLISHED_VERSIONS) returns `{fn, alias}`; every integration points at the `live` alias so SnapStart actually applies. Routes wired: POST /runs/claims, /runs/{runId}/{pickup,delivery,redirect,release}, /needs, /bundles. `buildApi` now also takes needsTable + inventoryTable.
+- Verified: `./mvnw -DskipTests package` builds all fat jars (AWS SDK bundled); `tsc --noEmit` 0.
+
+### Slice X — lease-expiry scheduler (closes the NoopLeaseScheduler gap)
+- `EventBridgeLeaseScheduler` (real `LeaseScheduler`): one-time, self-deleting (`ActionAfterCompletion.DELETE`) schedule named `expire-<runId>` (idempotent; ConflictException swallowed), UTC `at()` expression, targets ExpireFn alias with `{"runId":...}`. TDD: EventBridgeLeaseSchedulerTest (2).
+- `ExpireLambda`: EventBridge Scheduler target over ExpireService. `ClaimLambda` now env-selects the real scheduler (SCHEDULE_GROUP/EXPIRE_FN_ARN/SCHEDULER_ROLE_ARN) else Noop.
+- CDK: ExpireFn + alias, CfnScheduleGroup `blanketrun-leases-<addr>`, scheduler role (assumed by scheduler.amazonaws.com, invoke on expire alias), ClaimFn granted scheduler:CreateSchedule + scoped iam:PassRole. Added `software.amazon.awssdk:scheduler`.
+- Security (review finding 1, MEDIUM fail-open): ExpireService no longer swallows all TransactionCanceledException — returns no-op false ONLY when reasons[0] (RUN-state) is ConditionalCheckFailed; rethrows TransactionConflict/throttling so the async ExpireFn retries. ExpireFn gets an SQS DLQ backstop.
+
+### Slice Y — reconciliation backstop + fixes
+- `ReconciliationLambda` on a 5-min `events.Rule` — expires overdue leases a missed schedule left behind; logs INTEGRITY_VIOLATION + RECONCILE_EXPIRE_FAILED for alarms.
+- Security (review, unhandled-exception-control-bypass): `reconcile()` isolates per-run expiry failures (catch DynamoDbException → Report.failed, continue) so one inconsistent run can't abort the sweep. Report gains `failed`. Test: inconsistent run + healthy overdue run → expired=1 failed=1.
+- Security (review, fail-open-ineffective-control): moved ExpireFn `configureAsyncInvoke`/DLQ from `.fn` ($LATEST) to `.alias` (`live`, the invoked qualifier).
+- Verified: ReconciliationLambdaTest (3) + ReconciliationServiceTest (4) + ExpireServiceTest (1) green; tsc 0.
+- Still NOT deployed (needs AWS). Remaining: real AppSync EventApi, Firehose→S3 + Athena flatten, SSM params, observability email sub + EMF metrics, ADMIN-MFA pre-token trigger, confirmReceipt eventId outbox, GSIs-for-queries, pickup-code delivery/verification, Extend/Return services, PWA build-out.
