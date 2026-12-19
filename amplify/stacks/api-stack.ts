@@ -124,6 +124,7 @@ export function buildApi(stack: Stack, deps: {
   const redirect = javaFn('RedirectFn', RUNS, 'org.blanketrun.runs.RedirectLambda::handleRequest', deps.runsTable, runsEnv);
   const release = javaFn('ReleaseFn', RUNS, 'org.blanketrun.runs.ReleaseLambda::handleRequest', deps.runsTable, runsEnv);
   const runGet = javaFn('RunGetFn', RUNS, 'org.blanketrun.runs.RunGetLambda::handleRequest', deps.runsTable, runsEnv, true);
+  const bundleBoard = javaFn('BundleBoardFn', RUNS, 'org.blanketrun.runs.BundleBoardLambda::handleRequest', deps.runsTable, runsEnv, true);
   // Scheduled backstop: expires overdue leases a missed EventBridge schedule left behind, and logs
   // pledge-accounting integrity violations + per-run expiry failures (arch §7 self-healing, G1).
   const recon = javaFn('ReconciliationFn', RUNS, 'org.blanketrun.runs.ReconciliationLambda::handleRequest', deps.runsTable, runsEnv);
@@ -169,6 +170,8 @@ export function buildApi(stack: Stack, deps: {
   const needsRes = api.root.addResource('needs');
   needsRes.addMethod('POST', integ(needs), opts);                             // SHELTER
   needsRes.addMethod('GET', integ(needsGet), opts);                           // SHELTER/LEAD (?shelterId)
-  api.root.addResource('bundles').addMethod('POST', integ(inventory), opts);  // LEAD
+  const bundlesRes = api.root.addResource('bundles');
+  bundlesRes.addMethod('POST', integ(inventory), opts);                       // LEAD (register supply)
+  bundlesRes.addMethod('GET', integ(bundleBoard), opts);                      // VOLUNTEER (available board)
   return { api, expireDlq };
 }

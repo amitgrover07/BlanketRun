@@ -17,6 +17,7 @@ public class ExpireService {
     String bundleId = run.get("bundleId").s();
     String needId = run.get("needId").s();
     String volId = run.get("volunteerId").s();
+    String orgId = run.get("orgId").s();
     int qty = Integer.parseInt(run.get("qty").n());
 
     var tx = TransactWriteItemsRequest.builder().transactItems(
@@ -32,10 +33,12 @@ public class ExpireService {
         .build()).build(),
       TransactWriteItem.builder().update(Update.builder().tableName(table)
         .key(RunsKeys.alloc(bundleId))
-        .updateExpression("SET #s = :available REMOVE runId")
+        // Back to AVAILABLE -> restore the sparse GSI3 board keys that the claim removed.
+        .updateExpression("SET #s = :available, GSI3PK = :g3, GSI3SK = :b REMOVE runId")
         .conditionExpression("runId = :runId")
         .expressionAttributeNames(Map.of("#s", "status"))
-        .expressionAttributeValues(Map.of(":available", s("AVAILABLE"), ":runId", s(runId)))
+        .expressionAttributeValues(Map.of(":available", s("AVAILABLE"), ":runId", s(runId),
+            ":g3", s("AVAIL#" + orgId), ":b", s(bundleId)))
         .build()).build(),
       TransactWriteItem.builder().update(Update.builder().tableName(table)
         .key(RunsKeys.pledge(needId))

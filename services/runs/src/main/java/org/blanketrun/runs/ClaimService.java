@@ -53,7 +53,8 @@ public class ClaimService {
     var tx = TransactWriteItemsRequest.builder().transactItems(
       TransactWriteItem.builder().update(Update.builder().tableName(table)
         .key(RunsKeys.alloc(cmd.bundleId()))
-        .updateExpression("SET #s = :claimed, runId = :run, #v = #v + :one")
+        // REMOVE GSI3 keys drops this bundle off the available-bundles board atomically with the claim.
+        .updateExpression("SET #s = :claimed, runId = :run, #v = #v + :one REMOVE GSI3PK, GSI3SK")
         .conditionExpression("#s = :available")
         .expressionAttributeNames(Map.of("#s", "status", "#v", "version"))
         .expressionAttributeValues(Map.of(":claimed", s("CLAIMED"), ":available", s("AVAILABLE"),
