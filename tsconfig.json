@@ -8,5 +8,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["backend.ts", "auth/**/*.ts", "stacks/**/*.ts"]
+  "include": ["amplify/backend.ts", "amplify/auth/**/*.ts", "amplify/stacks/**/*.ts"]
 }
