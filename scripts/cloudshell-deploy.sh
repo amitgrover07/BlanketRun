@@ -84,10 +84,11 @@ npx tsc -p tsconfig.json --noEmit
 
 # ---- bootstrap CDK in this account/region (one-time; idempotent — no-op if already done) ----
 ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
-# Pin the CDK CLI to an exact version (matches aws-cdk-lib 2.189.1 in package.json) —
-# never float to @latest/@2: this runs with the account's admin credentials, so an
-# unpinned release would be a supply-chain foothold.
-CDK_VERSION="2.189.1"
+# Pin the CDK CLI to an exact version — never float to @latest/@2: this runs with the
+# account's admin credentials, so an unpinned release would be a supply-chain foothold.
+# NOTE: the CDK *CLI* versioning is decoupled from aws-cdk-lib (2.189.x); the CLI uses
+# 2.1xxx. Any recent 2.1xxx CLI bootstraps an aws-cdk-lib 2.189 app fine.
+CDK_VERSION="2.1151.0"
 echo "bootstrapping CDK $CDK_VERSION: aws://$ACCOUNT_ID/$AWS_REGION"
 npx --yes "aws-cdk@$CDK_VERSION" bootstrap "aws://$ACCOUNT_ID/$AWS_REGION"
 
