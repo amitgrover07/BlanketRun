@@ -34,18 +34,48 @@ export function buildAuth(stack: Stack) {
   return { userPool, client };
 }
 
-export function buildApi(stack: Stack, deps: { userPool: cognito.IUserPool; runsTable: ddb.TableV2 }) {
-  const claimFn = new lambda.Function(stack, 'ClaimFn', {
-    runtime: lambda.Runtime.JAVA_21,
-    architecture: lambda.Architecture.ARM_64,
-    memorySize: 1024,
-    timeout: Duration.seconds(15),
-    snapStart: lambda.SnapStartConf.ON_PUBLISHED_VERSIONS,
-    handler: 'org.blanketrun.runs.ClaimLambda::handleRequest',
-    code: lambda.Code.fromAsset('services/runs/target/runs-service.jar'),
-    environment: { RUNS_TABLE: deps.runsTable.tableName, LEASE_MINUTES: '60' },
-  });
-  deps.runsTable.grantReadWriteData(claimFn);
+export function buildApi(stack: Stack, deps: {
+  userPool: cognito.IUserPool;
+  runsTable: ddb.ITableV2;
+  needsTable: ddb.ITableV2;
+  inventoryTable: ddb.ITableV2;
+}) {
+  // One Java Lambda per handler, each fronted by a `live` alias. SnapStart is
+  // ON_PUBLISHED_VERSIONS, so the integration MUST target a published version — invoking
+  // $LATEST would silently skip the restore-from-snapshot and lose the cold-start win
+  // (impl-guide §6.2, ADR-012). currentVersion publishes a version on every code hash change;
+  // the alias follows it and API Gateway invokes the alias.
+  function javaFn(
+    id: string, jar: string, handler: string,
+    table: ddb.ITableV2, env: Record<string, string>,
+  ): lambda.Alias {
+    const fn = new lambda.Function(stack, id, {
+      runtime: lambda.Runtime.JAVA_21,
+      architecture: lambda.Architecture.ARM_64,
+      memorySize: 1024,
+      timeout: Duration.seconds(15),
+      snapStart: lambda.SnapStartConf.ON_PUBLISHED_VERSIONS,
+      handler,
+      code: lambda.Code.fromAsset(jar),
+      environment: env,
+    });
+    table.grantReadWriteData(fn);
+    // The alias shares the function's execution role, so the grant above applies to invocations
+    // through the alias as well.
+    return new lambda.Alias(stack, `${id}Alias`, { aliasName: 'live', version: fn.currentVersion });
+  }
+
+  const RUNS = 'services/runs/target/runs-1.0.0.jar';
+  const runsEnv = { RUNS_TABLE: deps.runsTable.tableName, LEASE_MINUTES: '60' };
+  const claim = javaFn('ClaimFn', RUNS, 'org.blanketrun.runs.ClaimLambda::handleRequest', deps.runsTable, runsEnv);
+  const pickup = javaFn('PickupFn', RUNS, 'org.blanketrun.runs.PickupLambda::handleRequest', deps.runsTable, runsEnv);
+  const delivery = javaFn('DeliveryFn', RUNS, 'org.blanketrun.runs.DeliveryLambda::handleRequest', deps.runsTable, runsEnv);
+  const redirect = javaFn('RedirectFn', RUNS, 'org.blanketrun.runs.RedirectLambda::handleRequest', deps.runsTable, runsEnv);
+  const release = javaFn('ReleaseFn', RUNS, 'org.blanketrun.runs.ReleaseLambda::handleRequest', deps.runsTable, runsEnv);
+  const needs = javaFn('NeedsFn', 'services/needs/target/needs-1.0.0.jar',
+    'org.blanketrun.needs.NeedsLambda::handleRequest', deps.needsTable, { NEEDS_TABLE: deps.needsTable.tableName });
+  const inventory = javaFn('InventoryFn', 'services/inventory/target/inventory-1.0.0.jar',
+    'org.blanketrun.inventory.InventoryLambda::handleRequest', deps.inventoryTable, { INVENTORY_TABLE: deps.inventoryTable.tableName });
 
   const api = new apigw.RestApi(stack, 'BlanketRunApi', {
     restApiName: 'blanketrun-api',
@@ -61,8 +91,19 @@ export function buildApi(stack: Stack, deps: { userPool: cognito.IUserPool; runs
     cognitoUserPools: [deps.userPool],
   });
   const opts = { authorizer, authorizationType: apigw.AuthorizationType.COGNITO };
+  const integ = (a: lambda.Alias) => new apigw.LambdaIntegration(a);
 
+  // Run lifecycle (arch §7 state machine). Claim is the single-winner atomic bundle claim.
   const runs = api.root.addResource('runs');
-  runs.addResource('claims').addMethod('POST', new apigw.LambdaIntegration(claimFn), opts);
-  return { api, claimFn };
+  runs.addResource('claims').addMethod('POST', integ(claim), opts);           // VOLUNTEER
+  const runId = runs.addResource('{runId}');
+  runId.addResource('pickup').addMethod('POST', integ(pickup), opts);         // LEAD
+  runId.addResource('delivery').addMethod('POST', integ(delivery), opts);     // VOLUNTEER
+  runId.addResource('redirect').addMethod('POST', integ(redirect), opts);     // LEAD/ADMIN
+  runId.addResource('release').addMethod('POST', integ(release), opts);       // VOLUNTEER
+
+  // Demand + supply intake.
+  api.root.addResource('needs').addMethod('POST', integ(needs), opts);        // SHELTER
+  api.root.addResource('bundles').addMethod('POST', integ(inventory), opts);  // LEAD
+  return { api };
 }

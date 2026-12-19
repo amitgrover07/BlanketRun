@@ -36,7 +36,7 @@ const intakeTable = buildIntakeTable(data, isProd);
 
 // --- API (REST + Cognito authorizer; wires the claim endpoint + more as routes are added) ---
 const apiStack = backend.createStack('ApiStack');
-const { api } = buildApi(apiStack, { userPool, runsTable });
+const { api } = buildApi(apiStack, { userPool, runsTable, needsTable, inventoryTable });
 
 // --- Event backbone: streams -> publisher -> bus -> projector; + notifications ---
 const eventsStack = backend.createStack('EventsStack');
