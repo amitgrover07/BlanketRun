@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { apiFetch } from './api';
 import { UserInfo } from './session';
-import { Card, Msg, errText, fetchOpenNeeds, UrgencyBadge, Need } from './ui';
+import { Card, Msg, errText, fetchOpenNeeds, listFrom, UrgencyBadge, Need } from './ui';
 
 interface Bundle { bundleId: string; pointId?: string; qtyTotal?: number; }
 interface ClaimResult { runId: string; state: string; leaseExpiresAt?: string; }
@@ -21,10 +21,10 @@ export default function VolunteerPanel({ user, onChange }: { user: UserInfo; onC
   const refresh = useCallback(async () => {
     try {
       const [b, n] = await Promise.all([
-        apiFetch<Bundle[] | { items: Bundle[] }>('/bundles'),
+        apiFetch('/bundles'),
         fetchOpenNeeds(),
       ]);
-      setBoard(Array.isArray(b) ? b : (b.items ?? []));
+      setBoard(listFrom<Bundle>(b, 'bundles'));
       setNeeds(n);
     } catch (e) { setMsg({ kind: 'err', text: errText(e) }); }
   }, []);

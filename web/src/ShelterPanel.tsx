@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { apiFetch } from './api';
 import { UserInfo } from './session';
-import { Card, Msg, errText, ITEM_TYPES, URGENCIES, UrgencyBadge, sortNeeds, Need } from './ui';
+import { Card, Msg, errText, ITEM_TYPES, URGENCIES, UrgencyBadge, sortNeeds, listFrom, Need } from './ui';
 
 export default function ShelterPanel({ user, onChange }: { user: UserInfo; onChange?: () => void }) {
   const [itemType, setItemType] = useState('BLANKET');
@@ -17,8 +17,8 @@ export default function ShelterPanel({ user, onChange }: { user: UserInfo; onCha
   const refresh = useCallback(async () => {
     if (!shelterId) return;
     try {
-      const res = await apiFetch<Need[] | { items: Need[] }>(`/needs?shelterId=${encodeURIComponent(shelterId)}`);
-      setNeeds(sortNeeds(Array.isArray(res) ? res : (res.items ?? [])));
+      const res = await apiFetch(`/needs?shelterId=${encodeURIComponent(shelterId)}`);
+      setNeeds(sortNeeds(listFrom<Need>(res, 'needs')));
     } catch (e) { setMsg({ kind: 'err', text: errText(e) }); }
   }, [shelterId]);
 

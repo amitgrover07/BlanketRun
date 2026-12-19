@@ -27,10 +27,24 @@ export function sortNeeds(ns: Need[]): Need[] {
   });
 }
 
+/**
+ * Extract an array from a list response. The API wraps collections under a
+ * resource key (`{needs:[…]}`, `{bundles:[…]}`), so a bare `.items` lookup
+ * silently yields []. Try the given keys, then the known resource keys.
+ */
+export function listFrom<T>(res: unknown, ...keys: string[]): T[] {
+  if (Array.isArray(res)) return res as T[];
+  const o = res as Record<string, unknown> | null;
+  if (!o) return [];
+  for (const k of [...keys, 'items', 'needs', 'bundles']) {
+    if (Array.isArray(o[k])) return o[k] as T[];
+  }
+  return [];
+}
+
 /** GET /needs/open — org+city scoped, already urgency-then-time ordered by the backend. */
 export async function fetchOpenNeeds(): Promise<Need[]> {
-  const res = await apiFetch<{ needs: Need[] } | Need[]>('/needs/open');
-  return Array.isArray(res) ? res : (res.needs ?? []);
+  return listFrom<Need>(await apiFetch('/needs/open'), 'needs');
 }
 
 export function UrgencyBadge({ u }: { u?: string }) {

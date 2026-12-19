@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { apiFetch } from './api';
 import { UserInfo, hasGroup } from './session';
-import { Card, StatTile, Msg, errText, fetchOpenNeeds, Need } from './ui';
+import { Card, StatTile, Msg, errText, fetchOpenNeeds, listFrom, Need } from './ui';
 
 interface Bundle { bundleId: string; pointId?: string; qtyTotal?: number; }
 
@@ -17,13 +17,12 @@ export default function Dashboard({ user, tick }: { user: UserInfo; tick: number
     setMsg(null);
     try {
       if (isShelter && user.shelterId) {
-        const res = await apiFetch<Need[] | { items: Need[] }>(`/needs?shelterId=${encodeURIComponent(user.shelterId)}`);
-        setMine(Array.isArray(res) ? res : (res.items ?? []));
+        const res = await apiFetch(`/needs?shelterId=${encodeURIComponent(user.shelterId)}`);
+        setMine(listFrom<Need>(res, 'needs'));
       }
       if (!isShelter) {
         setOpen(await fetchOpenNeeds());
-        const b = await apiFetch<Bundle[] | { items: Bundle[] }>('/bundles');
-        setBundles(Array.isArray(b) ? b : (b.items ?? []));
+        setBundles(listFrom<Bundle>(await apiFetch('/bundles'), 'bundles'));
       }
     } catch (e) { setMsg({ kind: 'err', text: errText(e) }); }
   }, [isShelter, user.shelterId]);
