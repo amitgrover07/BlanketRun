@@ -48,9 +48,23 @@ javac -version
 aws sts get-caller-identity --query '[Account,Arn]' --output text
 echo "region=$AWS_REGION"
 
+# ---- storage layout: CloudShell $HOME is only 1 GB persistent. Amplify node_modules
+#      (~1.3 GB) + the Maven repo overflow it (ENOSPC). Put heavy, regenerable dirs on
+#      the larger ephemeral volume (/tmp) and symlink node_modules back into the repo. ----
+BUILD_TMP="${BUILD_TMP:-/tmp/blanketrun-build}"
+export NPM_CONFIG_CACHE="$BUILD_TMP/npm-cache"
+MAVEN_REPO="$BUILD_TMP/m2"
+mkdir -p "$NPM_CONFIG_CACHE" "$MAVEN_REPO" "$BUILD_TMP/node_modules"
+# reclaim any prior partial install sitting in $HOME
+[ -d node_modules ] && [ ! -L node_modules ] && rm -rf node_modules
+rm -rf "$HOME/.m2/repository" 2>/dev/null || true
+ln -sfn "$BUILD_TMP/node_modules" node_modules
+echo "disk (home / tmp):"; df -h "$HOME" /tmp | sed 's/^/  /'
+
 # ---- build the four Lambda fat jars (CDK references services/*/target/*-1.0.0.jar) ----
 chmod +x services/mvnw 2>/dev/null || true
-( cd services && MAVEN_OPTS="-Xmx512m" sh ./mvnw -q -B -DskipTests package )
+( cd services && MAVEN_OPTS="-Xmx512m" sh ./mvnw -q -B -DskipTests \
+    -Dmaven.repo.local="$MAVEN_REPO" package )
 ls -1 services/runs/target/runs-1.0.0.jar services/needs/target/needs-1.0.0.jar \
       services/inventory/target/inventory-1.0.0.jar services/org/target/org-1.0.0.jar
 
@@ -67,6 +81,10 @@ npm ci --no-audit --no-fund || {
 npx tsc -p tsconfig.json --noEmit
 
 # ---- deploy ALL stacks (first run also bootstraps CDK in this account/region) ----
+# .amplify holds CDK synth + staged assets (hundreds of MB) — keep it off the 1 GB $HOME.
+mkdir -p "$BUILD_TMP/.amplify"
+[ -d .amplify ] && [ ! -L .amplify ] && rm -rf .amplify
+ln -sfn "$BUILD_TMP/.amplify" .amplify
 npx ampx sandbox --once
 
 # ---- outputs ----
