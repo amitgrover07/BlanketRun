@@ -23,8 +23,9 @@ cd ~/BlanketRun
 # ---- JDK for Maven (CloudShell ships a JRE: java works but javac is absent, and
 #      JAVA_HOME may be unset or point at that JRE). Find a JDK; install one if none. ----
 find_jdk() {
-  # 1) current JAVA_HOME if it already has javac
-  [ -x "${JAVA_HOME:-}/bin/javac" ] && return 0
+  # 1) current JAVA_HOME if it already has javac (must be non-empty: else ${JAVA_HOME:-}/bin
+  #    collapses to /bin, which on AL2023 holds javac and would mask an unset JAVA_HOME)
+  [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/javac" ] && return 0
   # 2) javac on PATH -> its real home
   local jc; jc="$(command -v javac || true)"
   [ -n "$jc" ] && { export JAVA_HOME="$(dirname "$(dirname "$(readlink -f "$jc")")")"; [ -x "$JAVA_HOME/bin/javac" ] && return 0; }
