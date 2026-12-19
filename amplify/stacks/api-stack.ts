@@ -132,8 +132,10 @@ export function buildApi(stack: Stack, deps: {
     targets: [new targets.LambdaFunction(recon.alias)],
   });
 
-  const needs = javaFn('NeedsFn', 'services/needs/target/needs-1.0.0.jar',
-    'org.blanketrun.needs.NeedsLambda::handleRequest', deps.needsTable, { NEEDS_TABLE: deps.needsTable.tableName });
+  const NEEDS_JAR = 'services/needs/target/needs-1.0.0.jar';
+  const needsEnv = { NEEDS_TABLE: deps.needsTable.tableName };
+  const needs = javaFn('NeedsFn', NEEDS_JAR, 'org.blanketrun.needs.NeedsLambda::handleRequest', deps.needsTable, needsEnv);
+  const needsGet = javaFn('NeedsGetFn', NEEDS_JAR, 'org.blanketrun.needs.NeedsGetLambda::handleRequest', deps.needsTable, needsEnv, true);
   const inventory = javaFn('InventoryFn', 'services/inventory/target/inventory-1.0.0.jar',
     'org.blanketrun.inventory.InventoryLambda::handleRequest', deps.inventoryTable, { INVENTORY_TABLE: deps.inventoryTable.tableName });
 
@@ -164,7 +166,9 @@ export function buildApi(stack: Stack, deps: {
   runId.addResource('release').addMethod('POST', integ(release), opts);       // VOLUNTEER
 
   // Demand + supply intake.
-  api.root.addResource('needs').addMethod('POST', integ(needs), opts);        // SHELTER
+  const needsRes = api.root.addResource('needs');
+  needsRes.addMethod('POST', integ(needs), opts);                             // SHELTER
+  needsRes.addMethod('GET', integ(needsGet), opts);                           // SHELTER/LEAD (?shelterId)
   api.root.addResource('bundles').addMethod('POST', integ(inventory), opts);  // LEAD
   return { api, expireDlq };
 }
