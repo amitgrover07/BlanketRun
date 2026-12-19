@@ -1,14 +1,9 @@
 import { useEffect, useState, useCallback } from 'react';
 import { apiFetch } from './api';
 import { UserInfo } from './session';
-import { Card, Msg, errText, ITEM_TYPES, URGENCIES } from './ui';
+import { Card, Msg, errText, ITEM_TYPES, URGENCIES, UrgencyBadge, sortNeeds, Need } from './ui';
 
-interface Need {
-  needId: string; itemType: string; size?: string; urgency: string;
-  status?: string; requested?: number; received?: number;
-}
-
-export default function ShelterPanel({ user }: { user: UserInfo }) {
+export default function ShelterPanel({ user, onChange }: { user: UserInfo; onChange?: () => void }) {
   const [itemType, setItemType] = useState('BLANKET');
   const [size, setSize] = useState('ADULT');
   const [requested, setRequested] = useState(10);
@@ -23,7 +18,7 @@ export default function ShelterPanel({ user }: { user: UserInfo }) {
     if (!shelterId) return;
     try {
       const res = await apiFetch<Need[] | { items: Need[] }>(`/needs?shelterId=${encodeURIComponent(shelterId)}`);
-      setNeeds(Array.isArray(res) ? res : (res.items ?? []));
+      setNeeds(sortNeeds(Array.isArray(res) ? res : (res.items ?? [])));
     } catch (e) { setMsg({ kind: 'err', text: errText(e) }); }
   }, [shelterId]);
 
@@ -38,7 +33,7 @@ export default function ShelterPanel({ user }: { user: UserInfo }) {
         body: { shelterId, itemType, size, requested: Number(requested), urgency },
       });
       setMsg({ kind: 'ok', text: `Posted need ${res.needIds?.[0] ?? ''}` });
-      await refresh();
+      await refresh(); onChange?.();
     } catch (e) { setMsg({ kind: 'err', text: errText(e) }); }
     finally { setBusy(false); }
   }
@@ -81,7 +76,7 @@ export default function ShelterPanel({ user }: { user: UserInfo }) {
               <tr key={n.needId}>
                 <td>{n.itemType}</td><td>{n.size ?? '—'}</td>
                 <td>{n.requested ?? '—'}</td><td>{n.received ?? 0}</td>
-                <td>{n.urgency}</td><td><span className="pill">{n.status ?? '—'}</span></td>
+                <td><UrgencyBadge u={n.urgency} /></td><td><span className="pill">{n.status ?? '—'}</span></td>
               </tr>
             ))}
           </tbody>

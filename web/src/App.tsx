@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { getCurrentUser, signOut } from 'aws-amplify/auth';
 import Login from './Login';
+import Dashboard from './Dashboard';
 import ShelterPanel from './ShelterPanel';
 import LeadPanel from './LeadPanel';
 import VolunteerPanel from './VolunteerPanel';
@@ -9,6 +10,8 @@ import { currentUser, hasGroup, UserInfo } from './session';
 export default function App() {
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState<UserInfo | null>(null);
+  const [tick, setTick] = useState(0);
+  const bump = useCallback(() => setTick((t) => t + 1), []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -49,9 +52,12 @@ export default function App() {
             Account status is <b>{user.status ?? 'unset'}</b>, not APPROVED — most actions will be rejected until an admin approves this user.
           </div>
         )}
-        {hasGroup(user, 'SHELTER') && <ShelterPanel user={user} />}
-        {hasGroup(user, 'LEAD') && <LeadPanel user={user} />}
-        {hasGroup(user, 'VOLUNTEER') && <VolunteerPanel user={user} />}
+        {approved && (hasGroup(user, 'SHELTER') || hasGroup(user, 'LEAD') || hasGroup(user, 'VOLUNTEER')) && (
+          <div style={{ marginBottom: 18 }}><Dashboard user={user} tick={tick} /></div>
+        )}
+        {hasGroup(user, 'SHELTER') && <ShelterPanel user={user} onChange={bump} />}
+        {hasGroup(user, 'LEAD') && <LeadPanel user={user} onChange={bump} />}
+        {hasGroup(user, 'VOLUNTEER') && <VolunteerPanel user={user} onChange={bump} />}
         {hasGroup(user, 'ADMIN') && !hasGroup(user, 'LEAD') && (
           <div className="card"><h2>Admin</h2><div className="sub">Use LEAD/SHELTER/VOLUNTEER accounts to exercise the flows. Admin console actions are out of scope for this first UI.</div></div>
         )}

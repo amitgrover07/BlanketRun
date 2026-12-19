@@ -44,18 +44,30 @@ public class LocalDynamo {
         .attributeDefinitions(
             AttributeDefinition.builder().attributeName("PK").attributeType(ScalarAttributeType.S).build(),
             AttributeDefinition.builder().attributeName("SK").attributeType(ScalarAttributeType.S).build(),
+            AttributeDefinition.builder().attributeName("GSI1PK").attributeType(ScalarAttributeType.S).build(),
+            AttributeDefinition.builder().attributeName("GSI1SK").attributeType(ScalarAttributeType.S).build(),
             AttributeDefinition.builder().attributeName("GSI3PK").attributeType(ScalarAttributeType.S).build(),
             AttributeDefinition.builder().attributeName("GSI3SK").attributeType(ScalarAttributeType.S).build())
         .keySchema(
             KeySchemaElement.builder().attributeName("PK").keyType(KeyType.HASH).build(),
             KeySchemaElement.builder().attributeName("SK").keyType(KeyType.RANGE).build())
-        .globalSecondaryIndexes(GlobalSecondaryIndex.builder()
-            .indexName("GSI3")
-            .keySchema(
-                KeySchemaElement.builder().attributeName("GSI3PK").keyType(KeyType.HASH).build(),
-                KeySchemaElement.builder().attributeName("GSI3SK").keyType(KeyType.RANGE).build())
-            .projection(Projection.builder().projectionType(ProjectionType.ALL).build())
-            .build())
+        .globalSecondaryIndexes(
+            // GSI1: org/city open-needs board (needs), sorted by urgency#time.
+            GlobalSecondaryIndex.builder()
+                .indexName("GSI1")
+                .keySchema(
+                    KeySchemaElement.builder().attributeName("GSI1PK").keyType(KeyType.HASH).build(),
+                    KeySchemaElement.builder().attributeName("GSI1SK").keyType(KeyType.RANGE).build())
+                .projection(Projection.builder().projectionType(ProjectionType.ALL).build())
+                .build(),
+            // GSI3: sparse available-bundles board (runs).
+            GlobalSecondaryIndex.builder()
+                .indexName("GSI3")
+                .keySchema(
+                    KeySchemaElement.builder().attributeName("GSI3PK").keyType(KeyType.HASH).build(),
+                    KeySchemaElement.builder().attributeName("GSI3SK").keyType(KeyType.RANGE).build())
+                .projection(Projection.builder().projectionType(ProjectionType.ALL).build())
+                .build())
         .billingMode(BillingMode.PAY_PER_REQUEST)
         .build());
   }

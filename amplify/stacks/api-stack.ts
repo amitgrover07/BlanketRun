@@ -137,6 +137,7 @@ export function buildApi(stack: Stack, deps: {
   const needsEnv = { NEEDS_TABLE: deps.needsTable.tableName };
   const needs = javaFn('NeedsFn', NEEDS_JAR, 'org.blanketrun.needs.NeedsLambda::handleRequest', deps.needsTable, needsEnv);
   const needsGet = javaFn('NeedsGetFn', NEEDS_JAR, 'org.blanketrun.needs.NeedsGetLambda::handleRequest', deps.needsTable, needsEnv, true);
+  const needsOpen = javaFn('NeedsOpenFn', NEEDS_JAR, 'org.blanketrun.needs.NeedsOpenLambda::handleRequest', deps.needsTable, needsEnv, true);
   const inventory = javaFn('InventoryFn', 'services/inventory/target/inventory-1.0.0.jar',
     'org.blanketrun.inventory.InventoryLambda::handleRequest', deps.inventoryTable, { INVENTORY_TABLE: deps.inventoryTable.tableName });
 
@@ -170,6 +171,7 @@ export function buildApi(stack: Stack, deps: {
   const needsRes = api.root.addResource('needs');
   needsRes.addMethod('POST', integ(needs), opts);                             // SHELTER
   needsRes.addMethod('GET', integ(needsGet), opts);                           // SHELTER/LEAD (?shelterId)
+  needsRes.addResource('open').addMethod('GET', integ(needsOpen), opts);      // VOLUNTEER/LEAD (org-wide board)
   const bundlesRes = api.root.addResource('bundles');
   bundlesRes.addMethod('POST', integ(inventory), opts);                       // LEAD (register supply)
   bundlesRes.addMethod('GET', integ(bundleBoard), opts);                      // VOLUNTEER (available board)

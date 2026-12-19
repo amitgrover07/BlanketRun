@@ -15,6 +15,13 @@ public class NeedsService {
 
   public NeedsService(DynamoDbClient ddb, String table) { this.ddb = ddb; this.table = table; }
 
+  /** Priority rank so GSI1SK sorts ascending into urgency order (TONIGHT first), then by time. */
+  static String urgencyRank(String urgency) {
+    return switch (urgency) { case "TONIGHT" -> "1"; case "48H" -> "2"; default -> "3"; };
+  }
+  /** Open-needs index partition for an org+city (GSI1 was designed for this; see needs-service.ts). */
+  static String openGsiPk(String orgId, String cityId) { return orgId + "#" + cityId + "#OPEN"; }
+
   /** orgId of the shelter from the local registry copy, or null if unknown (for the IDOR guard). */
   public String shelterOrg(String shelterId) {
     var item = ddb.getItem(GetItemRequest.builder().tableName(table)
@@ -48,6 +55,9 @@ public class NeedsService {
           Map.entry("urgency", s(line.urgency())), Map.entry("status", s("OPEN")),
           Map.entry("version", n(1)), Map.entry("createdAt", s(now)), Map.entry("updatedAt", s(now)),
           Map.entry("source", s("FORM")),
+          // GSI1: org/city open-needs board, sorted by urgency rank then time (oldest first).
+          Map.entry("GSI1PK", s(openGsiPk(cmd.orgId(), cmd.cityId()))),
+          Map.entry("GSI1SK", s(urgencyRank(line.urgency()) + "#" + now + "#" + needId)),
           Map.entry("lastEvent", s(NeedEventPayload.POSTED)),
           Map.entry("lastEventData", s(EventJson.data(payload))))).build());
       events.add(payload);
@@ -72,7 +82,8 @@ public class NeedsService {
     int newVer = expectedVersion + 1;
     var pre = new NeedEventPayload(NeedEventPayload.CANCELLED, needId, shelterId, null, null, 0, 0, newVer);
     var updated = applyVersioned(shelterId, needId, expectedVersion,
-        "SET #s = :c, updatedAt = :t, version = version + :one, lastEvent = :le, lastEventData = :led",
+        "SET #s = :c, updatedAt = :t, version = version + :one, lastEvent = :le, lastEventData = :led "
+            + "REMOVE GSI1PK, GSI1SK",  // drop it off the open-needs board
         Map.of(":c", s("CANCELLED"), ":t", s(Instant.now().toString()), ":one", n(1),
             ":le", s(NeedEventPayload.CANCELLED), ":led", s(EventJson.data(pre))),
         Map.of("#s", "status"));
