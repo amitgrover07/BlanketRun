@@ -55,7 +55,9 @@ ls -1 services/runs/target/runs-1.0.0.jar services/needs/target/needs-1.0.0.jar 
       services/inventory/target/inventory-1.0.0.jar services/org/target/org-1.0.0.jar
 
 # ---- install infra deps + type-check ----
-npm ci
+# npm install (not ci): the committed lock can be out of sync with the CloudShell
+# npm/node, and ci is strict. install reconciles and refreshes node_modules.
+npm install --no-audit --no-fund
 npx tsc -p tsconfig.json --noEmit
 
 # ---- deploy ALL stacks (first run also bootstraps CDK in this account/region) ----
