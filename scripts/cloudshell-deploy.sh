@@ -82,7 +82,12 @@ npm ci --no-audit --no-fund --no-progress || {
 }
 npx tsc -p tsconfig.json --noEmit
 
-# ---- deploy ALL stacks (first run also bootstraps CDK in this account/region) ----
+# ---- bootstrap CDK in this account/region (one-time; idempotent — no-op if already done) ----
+ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
+echo "bootstrapping CDK: aws://$ACCOUNT_ID/$AWS_REGION"
+npx --yes aws-cdk@2 bootstrap "aws://$ACCOUNT_ID/$AWS_REGION"
+
+# ---- deploy ALL stacks ----
 npx ampx sandbox --once
 
 # ---- outputs ----
