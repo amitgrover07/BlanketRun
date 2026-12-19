@@ -31,6 +31,15 @@ public class NeedsGetLambda implements RequestHandler<APIGatewayProxyRequestEven
       Auth.requireApproved(claims);
       Map<String, String> qs = req.getQueryStringParameters();
       String shelterId = qs == null ? null : qs.get("shelterId");
+      // Object-level authz: LEAD/ADMIN may read any shelter in their org; a SHELTER user is pinned to
+      // their own shelter (admin-set custom:shelterId) and cannot read another shelter's needs.
+      boolean privileged = Auth.hasGroup(claims, "LEAD") || Auth.hasGroup(claims, "ADMIN");
+      if (!privileged) {
+        String ownShelter = Auth.shelterId(claims);
+        if (ownShelter == null) throw new ApiError(403, "NO_SHELTER_BINDING", "User is not assigned to a shelter");
+        if (shelterId == null || shelterId.isBlank()) shelterId = ownShelter;      // default to own
+        else if (!shelterId.equals(ownShelter)) throw new ApiError(403, "FORBIDDEN", "Not your shelter");
+      }
       if (shelterId == null || shelterId.isBlank()) {
         throw new ApiError(400, "MISSING_SHELTER_ID", "shelterId query parameter is required");
       }

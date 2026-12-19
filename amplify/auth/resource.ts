@@ -12,6 +12,9 @@ export const auth = defineAuth({
     'custom:orgId': { dataType: 'String', mutable: true },
     'custom:cityId': { dataType: 'String', mutable: true },
     'custom:status': { dataType: 'String', mutable: true },
+    // Admin-set binding of a SHELTER user to their shelter (object-level authz on /needs). App client
+    // cannot write it (writeAttributes restricted to email in backend.ts), so no self-assignment.
+    'custom:shelterId': { dataType: 'String', mutable: true },
   },
   // MFA is OPTIONAL (TOTP). ADMIN-MFA ENFORCEMENT IS NOT YET IMPLEMENTED: the deploy-time control is a
   // pre-token-generation trigger that withholds the ADMIN group claim unless TOTP is enrolled. Do not
