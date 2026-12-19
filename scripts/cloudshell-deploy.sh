@@ -20,12 +20,28 @@ else
 fi
 cd ~/BlanketRun
 
-# ---- JDK for Maven (CloudShell has java but leaves JAVA_HOME unset) ----
-if [ -z "${JAVA_HOME:-}" ] && command -v java >/dev/null; then
-  export JAVA_HOME="$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")"
+# ---- JDK for Maven (CloudShell ships a JRE: java works but javac is absent, and
+#      JAVA_HOME may be unset or point at that JRE). Find a JDK; install one if none. ----
+find_jdk() {
+  # 1) current JAVA_HOME if it already has javac
+  [ -x "${JAVA_HOME:-}/bin/javac" ] && return 0
+  # 2) javac on PATH -> its real home
+  local jc; jc="$(command -v javac || true)"
+  [ -n "$jc" ] && { export JAVA_HOME="$(dirname "$(dirname "$(readlink -f "$jc")")")"; [ -x "$JAVA_HOME/bin/javac" ] && return 0; }
+  # 3) any JDK under /usr/lib/jvm
+  local c; c="$(ls -d /usr/lib/jvm/*/bin/javac 2>/dev/null | head -n1)"
+  [ -n "$c" ] && { export JAVA_HOME="$(dirname "$(dirname "$c")")"; return 0; }
+  return 1
+}
+if ! find_jdk; then
+  echo "No JDK (javac) found — installing Corretto 21 devel..."
+  sudo yum -y install java-21-amazon-corretto-devel >/dev/null 2>&1 \
+    || sudo dnf -y install java-21-amazon-corretto-devel >/dev/null 2>&1 || true
+  find_jdk || { echo "Still no javac. Install a JDK manually and re-run."; exit 1; }
 fi
-[ -x "${JAVA_HOME:-}/bin/javac" ] || { echo "No JDK (javac) at JAVA_HOME=$JAVA_HOME"; exit 1; }
+export PATH="$JAVA_HOME/bin:$PATH"
 echo "JAVA_HOME=$JAVA_HOME"
+javac -version
 
 # ---- identity + region ----
 aws sts get-caller-identity --query '[Account,Arn]' --output text
