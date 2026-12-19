@@ -51,7 +51,7 @@ public class RunsProjector {
   public void apply(BundleEventPayload e) {
     switch (e.type()) {
       case BundleEventPayload.CREATED -> bundleCreated(e);
-      case BundleEventPayload.VOIDED -> bundleGuarded(e, "SET #s = :void, bundleVersion = :v",
+      case BundleEventPayload.VOIDED -> bundleGuarded(e, "SET #s = :void, bundleVersion = :v REMOVE GSI3PK, GSI3SK",
           Map.of(":void", s("VOID")), Map.of("#s", "status"));
       case BundleEventPayload.ADJUSTED -> bundleGuarded(e, "SET qtyTotal = :q, bundleVersion = :v",
           Map.of(":q", n(e.qtyTotal())), Map.of());
@@ -65,6 +65,9 @@ public class RunsProjector {
           Map.entry("PK", s("ALLOC#" + e.bundleId())), Map.entry("SK", s("META")),
           Map.entry("status", s("AVAILABLE")), Map.entry("orgId", s(e.orgId())),
           Map.entry("pointId", s(e.pointId())), Map.entry("qtyTotal", n(e.qtyTotal())),
+          // Sparse GSI3 = available-bundles board (per org). Present only while AVAILABLE; the claim
+          // transaction REMOVEs these keys and expire/release re-adds them.
+          Map.entry("GSI3PK", s("AVAIL#" + e.orgId())), Map.entry("GSI3SK", s(e.bundleId())),
           Map.entry("version", n(1)), Map.entry("bundleVersion", n(e.version()))))
           .conditionExpression("attribute_not_exists(PK)").build());
     } catch (ConditionalCheckFailedException idempotent) { /* already projected */ }
