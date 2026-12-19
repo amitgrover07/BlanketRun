@@ -476,3 +476,20 @@ Acknowledged, NOT changed this pass (justified):
 - Security (review, fail-open-ineffective-control): moved ExpireFn `configureAsyncInvoke`/DLQ from `.fn` ($LATEST) to `.alias` (`live`, the invoked qualifier).
 - Verified: ReconciliationLambdaTest (3) + ReconciliationServiceTest (4) + ExpireServiceTest (1) green; tsc 0.
 - Still NOT deployed (needs AWS). Remaining: real AppSync EventApi, Firehose→S3 + Athena flatten, SSM params, observability email sub + EMF metrics, ADMIN-MFA pre-token trigger, confirmReceipt eventId outbox, GSIs-for-queries, pickup-code delivery/verification, Extend/Return services, PWA build-out.
+
+## Deploy wiring — Slices Z/AA/AB (2026-12-19, cont.)
+
+### Slice Z — observability gaps closed
+- `Emf` helper (common-java): EMF-to-stdout metric emitter (no metrics SDK dep). ClaimLambda emits ClaimSucceeded/ClaimConflict(409); ReconciliationLambda emits IntegrityViolation each cycle — dashboard + G1 alarm now have a real source. TDD: EmfTest (2).
+- observability-stack: `alarmEmail` was accepted but never subscribed (alarms fired into the void) → now `topic.addSubscription(EmailSubscription)`. Added ExpireDlq depth alarm + widget; `buildApi` returns `expireDlq`, backend passes it.
+
+### Slice AA — read-path part 1 (API was write-only)
+- `GET /runs/{runId}` (RunQueryService + RunGetLambda, read-only grant): safe-field projection (no pickupCodeHash/outbox/GSI); org-scoped → cross-tenant = 404.
+- Security (review, intra-org IDOR): object-level authz — a volunteer reads only runs where volunteerId == sub; LEAD/ADMIN read any in-org. Tests: non-owner → 404, privileged → ok.
+- `GET /needs?shelterId` (NeedsQueryService + NeedsGetLambda): base-table PK query, shelter-org IDOR guard, safe projection. Per-shelter authz deferred pending a shelterId JWT claim.
+
+### Slice AB — read-path part 2: available-bundles board
+- `GET /bundles` via a sparse GSI3 on RunsTable ALLOC# (GSI3PK=AVAIL#<org>, GSI3SK=bundleId) present only while AVAILABLE: projector sets at BundleCreated; claim REMOVEs atomically; expire/release restore; void REMOVEs. Board = ALLOC# status truth, perfectly consistent with the claim path.
+- BundleBoardQueryService + BundleBoardLambda (runs module, read-only). LocalDynamo now builds GSI3. TDD: BundleBoardQueryServiceTest (4) — org-scope, claim-removes, expire/release-restore, void-removes.
+- Read endpoints: GET /runs/{runId}, GET /needs, GET /bundles. Still NOT deployed (needs AWS).
+- Remaining: AppSync EventApi (live push), Firehose→S3+Athena, SSM params, ADMIN-MFA pre-token trigger, confirmReceipt eventId outbox, pickup-code delivery/verification, Extend/Return services, PWA build-out (now unblocked by read-path).
