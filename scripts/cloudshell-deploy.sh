@@ -10,9 +10,14 @@ export AWS_REGION="${AWS_REGION:-ap-south-1}"
 export ALARM_EMAIL="${ALARM_EMAIL:-grover.amit443@gmail.com}"
 export MODEL_ID="${MODEL_ID:-in.anthropic.claude-haiku-4-5-v1:0}"
 
-# ---- get the code (clone first time, fast-forward if already present) ----
+# ---- get the code (clone first time; else force-match origin/main — a deploy clone is disposable,
+#      and local mode/file tweaks like chmod must not block the update) ----
 cd ~
-if [ -d BlanketRun/.git ]; then git -C BlanketRun pull --ff-only; else git clone https://github.com/amitgrover07/BlanketRun.git; fi
+if [ -d BlanketRun/.git ]; then
+  git -C BlanketRun fetch --quiet origin main && git -C BlanketRun reset --hard origin/main
+else
+  git clone https://github.com/amitgrover07/BlanketRun.git
+fi
 cd ~/BlanketRun
 
 # ---- JDK for Maven (CloudShell has java but leaves JAVA_HOME unset) ----
