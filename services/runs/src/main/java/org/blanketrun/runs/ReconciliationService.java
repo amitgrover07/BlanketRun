@@ -10,7 +10,7 @@ import java.util.*;
  *  - flags any bundle with more than one active run (a double-claim must never exist).
  */
 public class ReconciliationService {
-  public record Report(int expired, List<String> integrityViolations) {}
+  public record Report(int expired, List<String> integrityViolations, List<String> failed) {}
 
   private final DynamoDbClient ddb;
   private final String table;
@@ -49,17 +49,25 @@ public class ReconciliationService {
     }
 
     // Pass 2 — REMEDIATE overdue leases (conditional expiry is a no-op if already picked up).
+    // Isolate failures per run: ExpireService rethrows transient tx conflicts/throttling (so the
+    // live ExpireFn path retries), but here a single bad run must NOT abort the whole sweep — record
+    // it and press on, so the remaining overdue leases still get expired this cycle.
     int expired = 0;
+    var failed = new ArrayList<String>();
     for (var run : runs) {
       if (!"CLAIMED".equals(run.get("state").s())) continue;
       var lease = run.get("leaseExpiresAt");
       if (lease != null && Instant.parse(lease.s()).isBefore(now)) {
         String runId = run.get("PK").s().substring("RUN#".length());
-        if (expireService.expire(runId)) expired++;
+        try {
+          if (expireService.expire(runId)) expired++;
+        } catch (DynamoDbException e) {
+          failed.add(runId);
+        }
       }
     }
 
-    return new Report(expired, violations);
+    return new Report(expired, violations, failed);
   }
 
   private List<Map<String, AttributeValue>> scanPledges() { return scanPrefix("PLEDGE#"); }
