@@ -26,6 +26,12 @@ echo "==> 0. Preflight"
 command -v aws  >/dev/null || { echo "AWS CLI v2 not found"; exit 1; }
 command -v node >/dev/null || { echo "Node 18+ not found"; exit 1; }
 java -version 2>&1 | grep -q 'version "21' || { echo "Java 21 required to build Lambda jars"; exit 1; }
+# Maven needs a JDK (javac). CloudShell ships java on PATH but leaves JAVA_HOME unset — derive it.
+if [ -z "${JAVA_HOME:-}" ] && command -v java >/dev/null; then
+  export JAVA_HOME="$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")"
+fi
+[ -x "${JAVA_HOME:-}/bin/javac" ] || { echo "javac not found under JAVA_HOME=$JAVA_HOME — need a JDK (not JRE)"; exit 1; }
+echo "    JAVA_HOME: $JAVA_HOME"
 echo "    identity:"; aws sts get-caller-identity --query '[Account,Arn]' --output text
 echo "    region:   $AWS_REGION"
 
