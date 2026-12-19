@@ -51,6 +51,19 @@ public class ExpireService {
     ).build();
 
     try { ddb.transactWriteItems(tx); return true; }
-    catch (TransactionCanceledException e) { return false; }
+    catch (TransactionCanceledException e) {
+      // reasons[0] is the RUN-state update. A conditional failure there means the run is no longer
+      // CLAIMED (already delivered / released / redirected / expired) — expiry is a correct no-op.
+      var reasons = e.cancellationReasons();
+      if (reasons != null && !reasons.isEmpty()
+          && "ConditionalCheckFailed".equals(reasons.get(0).code())) {
+        return false;
+      }
+      // Any other cancellation (TransactionConflict, throttling, or a downstream conditional failure
+      // implying inconsistent state) must NOT be reported as a benign no-op: the lease would then
+      // silently never fire and the bundle stay locked. Rethrow so the async ExpireFn invocation is
+      // retried (and ultimately hits the DLQ / is swept up by reconciliation).
+      throw e;
+    }
   }
 }

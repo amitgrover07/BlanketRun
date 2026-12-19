@@ -3,6 +3,10 @@ import * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as apigw from 'aws-cdk-lib/aws-apigateway';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as ddb from 'aws-cdk-lib/aws-dynamodb';
+import * as iam from 'aws-cdk-lib/aws-iam';
+import * as scheduler from 'aws-cdk-lib/aws-scheduler';
+import * as sqs from 'aws-cdk-lib/aws-sqs';
+import * as destinations from 'aws-cdk-lib/aws-lambda-destinations';
 
 // Cognito + REST API front door (arch §10, ADR-009/010/011). Written as raw CDK so it type-checks
 // without the Amplify backend package; the deploy path uses Amplify `defineAuth`. Not deployed here.
@@ -48,7 +52,7 @@ export function buildApi(stack: Stack, deps: {
   function javaFn(
     id: string, jar: string, handler: string,
     table: ddb.ITableV2, env: Record<string, string>,
-  ): lambda.Alias {
+  ): { fn: lambda.Function; alias: lambda.Alias } {
     const fn = new lambda.Function(stack, id, {
       runtime: lambda.Runtime.JAVA_21,
       architecture: lambda.Architecture.ARM_64,
@@ -62,12 +66,54 @@ export function buildApi(stack: Stack, deps: {
     table.grantReadWriteData(fn);
     // The alias shares the function's execution role, so the grant above applies to invocations
     // through the alias as well.
-    return new lambda.Alias(stack, `${id}Alias`, { aliasName: 'live', version: fn.currentVersion });
+    const alias = new lambda.Alias(stack, `${id}Alias`, { aliasName: 'live', version: fn.currentVersion });
+    return { fn, alias };
   }
 
   const RUNS = 'services/runs/target/runs-1.0.0.jar';
   const runsEnv = { RUNS_TABLE: deps.runsTable.tableName, LEASE_MINUTES: '60' };
-  const claim = javaFn('ClaimFn', RUNS, 'org.blanketrun.runs.ClaimLambda::handleRequest', deps.runsTable, runsEnv);
+
+  // --- Lease expiry: claim schedules a one-time EventBridge Scheduler job that fires ExpireFn at
+  // the lease deadline; ExpireFn releases the bundle/pledge if the volunteer didn't complete in time
+  // (arch §7, ADR-012). Build the expire target + schedule plumbing first so ClaimFn can reference it.
+  const expire = javaFn('ExpireFn', RUNS, 'org.blanketrun.runs.ExpireLambda::handleRequest', deps.runsTable, runsEnv);
+  // ExpireService rethrows on transient transaction conflicts/throttling (vs. the benign "run already
+  // terminal" no-op) so the async invocation is retried; failures after retries land here instead of
+  // being lost, leaving a bundle silently locked. Reconciliation is the eventual backstop.
+  const expireDlq = new sqs.Queue(stack, 'ExpireDlq', {
+    enforceSSL: true,
+    encryption: sqs.QueueEncryption.KMS_MANAGED,
+    retentionPeriod: Duration.days(14),
+  });
+  expire.fn.configureAsyncInvoke({
+    retryAttempts: 2,
+    onFailure: new destinations.SqsDestination(expireDlq),
+  });
+  const leaseGroupName = `blanketrun-leases-${stack.node.addr.slice(0, 8)}`;
+  new scheduler.CfnScheduleGroup(stack, 'LeaseScheduleGroup', { name: leaseGroupName });
+  // Role EventBridge Scheduler assumes to invoke the expire alias.
+  const schedulerRole = new iam.Role(stack, 'LeaseSchedulerRole', {
+    assumedBy: new iam.ServicePrincipal('scheduler.amazonaws.com'),
+  });
+  expire.alias.grantInvoke(schedulerRole);
+
+  const claim = javaFn('ClaimFn', RUNS, 'org.blanketrun.runs.ClaimLambda::handleRequest', deps.runsTable, {
+    ...runsEnv,
+    SCHEDULE_GROUP: leaseGroupName,
+    EXPIRE_FN_ARN: expire.alias.functionArn,
+    SCHEDULER_ROLE_ARN: schedulerRole.roleArn,
+  });
+  // ClaimLambda creates one-time schedules in the lease group and passes the scheduler role to them.
+  claim.fn.addToRolePolicy(new iam.PolicyStatement({
+    actions: ['scheduler:CreateSchedule'],
+    resources: [`arn:aws:scheduler:*:*:schedule/${leaseGroupName}/*`],
+  }));
+  claim.fn.addToRolePolicy(new iam.PolicyStatement({
+    actions: ['iam:PassRole'],
+    resources: [schedulerRole.roleArn],
+    conditions: { StringEquals: { 'iam:PassedToService': 'scheduler.amazonaws.com' } },
+  }));
+
   const pickup = javaFn('PickupFn', RUNS, 'org.blanketrun.runs.PickupLambda::handleRequest', deps.runsTable, runsEnv);
   const delivery = javaFn('DeliveryFn', RUNS, 'org.blanketrun.runs.DeliveryLambda::handleRequest', deps.runsTable, runsEnv);
   const redirect = javaFn('RedirectFn', RUNS, 'org.blanketrun.runs.RedirectLambda::handleRequest', deps.runsTable, runsEnv);
@@ -91,7 +137,7 @@ export function buildApi(stack: Stack, deps: {
     cognitoUserPools: [deps.userPool],
   });
   const opts = { authorizer, authorizationType: apigw.AuthorizationType.COGNITO };
-  const integ = (a: lambda.Alias) => new apigw.LambdaIntegration(a);
+  const integ = (a: { alias: lambda.Alias }) => new apigw.LambdaIntegration(a.alias);
 
   // Run lifecycle (arch §7 state machine). Claim is the single-winner atomic bundle claim.
   const runs = api.root.addResource('runs');
