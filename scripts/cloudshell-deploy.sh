@@ -95,12 +95,37 @@ npx --yes "aws-cdk@$CDK_VERSION" bootstrap "aws://$ACCOUNT_ID/$AWS_REGION"
 # ---- deploy ALL stacks ----
 npx ampx sandbox --once
 
+# ---- build + publish the web UI to S3/CloudFront ----
+# Read deploy outputs (added via backend.addOutput custom) with node — no jq dependency.
+rd() { node -e "console.log(require('./amplify_outputs.json').$1)"; }
+WEB_BUCKET="$(rd 'custom.webBucket')"
+WEB_DIST="$(rd 'custom.webDistributionId')"
+WEB_URL="$(rd 'custom.webUrl')"
+API_URL="$(rd 'custom.apiUrl')"
+POOL_ID="$(rd 'auth.user_pool_id')"
+CLIENT_ID="$(rd 'auth.user_pool_client_id')"
+
+echo "building web UI..."
+( cd web && npm install --no-audit --no-fund --no-progress && npm run build )
+# Runtime config (Cognito + API) written AFTER the build so the bundle is environment-agnostic.
+cat > web/dist/config.json <<JSON
+{"apiUrl":"$API_URL","userPoolId":"$POOL_ID","userPoolClientId":"$CLIENT_ID","region":"$AWS_REGION"}
+JSON
+aws s3 sync web/dist "s3://$WEB_BUCKET" --delete --region "$AWS_REGION"
+aws cloudfront create-invalidation --distribution-id "$WEB_DIST" --paths '/*' --region "$AWS_REGION" >/dev/null
+echo "web published."
+
 # ---- outputs ----
 echo "===== amplify_outputs.json ====="
 cat amplify_outputs.json
 echo
+echo "========================================"
+echo "  WEB UI:  $WEB_URL"
+echo "  API:     $API_URL"
+echo "========================================"
 echo "NEXT (one-time, not blocking):"
 echo "  1. Confirm the SNS subscription email sent to $ALARM_EMAIL"
 echo "  2. Bedrock console ($AWS_REGION) -> Model access -> enable Anthropic Claude Haiku"
+echo "  3. Seed demo data + users:  bash scripts/seed-demo.sh"
 echo "Repo + build live at: $REPO"
 echo "Tear down later with:  (cd $REPO && npx ampx sandbox delete)"

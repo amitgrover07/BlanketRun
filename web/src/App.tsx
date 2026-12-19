@@ -1,61 +1,64 @@
-import { useEffect, useState } from 'react';
-import { db } from './offline/db';
-import { Outbox } from './offline/outbox';
-
-// Demo shell for the volunteer flow: a ranked run list, an atomic claim, and an offline-tolerant
-// delivery confirmation that queues when offline. Wired to a mock here; swap makeApi() for the
-// deployed API. The hard guarantees live server-side (see services/runs).
-const MOCK_RUNS = [
-  { runId: 'r1', from: 'Lajpat Nagar', to: 'Kashmere Gate shelter', items: '25 blankets', km: 4, urgency: 'TONIGHT' },
-  { runId: 'r2', from: 'Karol Bagh', to: 'Yamuna Pushta', items: '10 jackets', km: 6, urgency: '48H' },
-];
-
-const outbox = new Outbox(
-  db,
-  async (cmds) => cmds.map((c) => ({ id: c.id, status: 'APPLIED' as const })), // mock sync
-  (reason) => alert(reason),
-);
+import { useEffect, useState, useCallback } from 'react';
+import { getCurrentUser, signOut } from 'aws-amplify/auth';
+import Login from './Login';
+import ShelterPanel from './ShelterPanel';
+import LeadPanel from './LeadPanel';
+import VolunteerPanel from './VolunteerPanel';
+import { currentUser, hasGroup, UserInfo } from './session';
 
 export default function App() {
-  const [online, setOnline] = useState(navigator.onLine);
-  const [queued, setQueued] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [user, setUser] = useState<UserInfo | null>(null);
 
-  useEffect(() => {
-    const on = () => { setOnline(true); void outbox.flush().then(refresh); };
-    const off = () => setOnline(false);
-    window.addEventListener('online', on);
-    window.addEventListener('offline', off);
-    refresh();
-    return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); };
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      await getCurrentUser(); // throws if not signed in
+      setUser(await currentUser());
+    } catch {
+      setUser(null);
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  async function refresh() { setQueued((await outbox.pending()).length); }
+  useEffect(() => { load(); }, [load]);
 
-  async function confirmDelivery(runId: string) {
-    await outbox.enqueue('CONFIRM_DELIVERY', runId, { qty: 25, at: new Date().toISOString() });
-    if (navigator.onLine) await outbox.flush();
-    await refresh();
-  }
+  if (loading) return <p className="center-note">Loading…</p>;
+  if (!user) return <Login onSignedIn={load} />;
+
+  const role = user.groups[0] ?? 'NONE';
+  const approved = user.status === 'APPROVED';
 
   return (
-    <main style={{ fontFamily: 'system-ui', maxWidth: 560, margin: '0 auto', padding: 16 }}>
-      <h1 style={{ fontSize: 20 }}>Blanket Run</h1>
-      <p style={{ color: online ? '#16a34a' : '#dc2626' }}>
-        {online ? 'Online' : 'Offline'} · {queued} queued delivery confirmation(s)
-      </p>
-      <ul style={{ listStyle: 'none', padding: 0 }}>
-        {MOCK_RUNS.map((r) => (
-          <li key={r.runId} style={{ border: '1px solid #e5e7eb', borderRadius: 12, padding: 12, marginBottom: 10 }}>
-            <strong>{r.items}</strong> · {r.urgency}<br />
-            {r.from} → {r.to} ({r.km} km)
-            <div style={{ marginTop: 8 }}>
-              <button onClick={() => confirmDelivery(r.runId)} style={{ padding: '8px 14px', borderRadius: 8 }}>
-                Confirm delivery
-              </button>
-            </div>
-          </li>
-        ))}
-      </ul>
-    </main>
+    <>
+      <header className="app-header">
+        <div className="brand">Blanket<span>Run</span></div>
+        <div className="who">
+          <b>{user.email ?? user.sub}</b> · <span className="pill">{role}</span>
+          {user.orgId && <> · org {user.orgId}</>}
+          {' '}
+          <button className="ghost" style={{ marginLeft: 10, padding: '4px 10px' }}
+            onClick={async () => { await signOut(); load(); }}>Sign out</button>
+        </div>
+      </header>
+
+      <div className="container">
+        {!approved && (
+          <div className="msg err" style={{ marginBottom: 16 }}>
+            Account status is <b>{user.status ?? 'unset'}</b>, not APPROVED — most actions will be rejected until an admin approves this user.
+          </div>
+        )}
+        {hasGroup(user, 'SHELTER') && <ShelterPanel user={user} />}
+        {hasGroup(user, 'LEAD') && <LeadPanel user={user} />}
+        {hasGroup(user, 'VOLUNTEER') && <VolunteerPanel user={user} />}
+        {hasGroup(user, 'ADMIN') && !hasGroup(user, 'LEAD') && (
+          <div className="card"><h2>Admin</h2><div className="sub">Use LEAD/SHELTER/VOLUNTEER accounts to exercise the flows. Admin console actions are out of scope for this first UI.</div></div>
+        )}
+        {role === 'NONE' && (
+          <div className="card"><h2>No role</h2><div className="sub">This account is in no group. An admin must add it to SHELTER, LEAD, or VOLUNTEER.</div></div>
+        )}
+      </div>
+    </>
   );
 }

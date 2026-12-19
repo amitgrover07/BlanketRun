@@ -2,6 +2,9 @@ target/
 node_modules/
 amplify_outputs.json
 cdk.out/
+.amplify/
+dist/
+web/dist/
 *.class
 hs_err_pid*.log
 replay_pid*.log

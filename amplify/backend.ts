@@ -10,6 +10,7 @@ import { buildNotifTable, buildNotificationService } from './stacks/notification
 import { buildEventBackbone } from './stacks/events-stack';
 import { buildApi } from './stacks/api-stack';
 import { buildObservability } from './stacks/observability-stack';
+import { buildHosting } from './stacks/hosting-stack';
 
 // Single Amplify Gen 2 backend assembling one CDK stack per concern (ADR-002, impl-guide §7.4).
 // `main` branch = prod; other branches/sandboxes get isolated resources.
@@ -55,4 +56,18 @@ buildIntakeService(jobsStack, intakeTable, process.env.MODEL_ID ?? 'in.anthropic
 const obsStack = backend.createStack('ObservabilityStack');
 buildObservability(obsStack, { api, dlq, expireDlq, alarmEmail: process.env.ALARM_EMAIL });
 
-backend.addOutput({ custom: { apiUrl: api.url } });
+// --- Web UI hosting: private S3 + CloudFront (assets synced out-of-band by the deploy script) ---
+const webStack = backend.createStack('WebStack');
+const { bucket: webBucket, dist: webDist } = buildHosting(webStack);
+
+// Custom outputs consumed by the deploy script (web config + S3 sync target) and the seed script
+// (table names for the shelter/point/volunteer registries). amplify_outputs.json surfaces these.
+backend.addOutput({ custom: {
+  apiUrl: api.url,
+  webBucket: webBucket.bucketName,
+  webDistributionId: webDist.distributionId,
+  webUrl: `https://${webDist.distributionDomainName}`,
+  needsTable: needsTable.tableName,
+  inventoryTable: inventoryTable.tableName,
+  runsTable: runsTable.tableName,
+} });

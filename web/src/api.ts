@@ -1,27 +1,37 @@
-// Thin REST client. The Cognito ID token + API base come from runtime config (amplify_outputs.json
-// on deploy); here they are injected so the app runs against a mock or a deployed API.
-export interface ApiConfig { baseUrl: string; getToken: () => Promise<string | null> }
+import { fetchAuthSession } from 'aws-amplify/auth';
+import { loadConfig } from './config';
 
-export function makeApi(cfg: ApiConfig) {
-  async function call<T>(path: string, init: RequestInit = {}, idemKey?: string): Promise<T> {
-    const token = await cfg.getToken();
-    const res = await fetch(`${cfg.baseUrl.replace(/\/$/, '')}${path}`, {
-      ...init,
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: token } : {}),
-        ...(idemKey ? { 'Idempotency-Key': idemKey } : {}),
-        ...init.headers,
-      },
-    });
-    if (!res.ok) throw Object.assign(new Error('api'), { status: res.status, problem: await res.json().catch(() => ({})) });
-    return res.json() as Promise<T>;
+export interface ApiError { status: number; code?: string; title?: string; message?: string; }
+
+/** Authenticated fetch against the REST API using the Cognito ID token (carries groups + claims). */
+export async function apiFetch<T = unknown>(
+  path: string,
+  init: { method?: string; body?: unknown } = {},
+): Promise<T> {
+  const cfg = await loadConfig();
+  const session = await fetchAuthSession();
+  const idToken = session.tokens?.idToken?.toString();
+  if (!idToken) throw { status: 401, message: 'Not signed in' } as ApiError;
+
+  const base = cfg.apiUrl.replace(/\/$/, '');
+  const res = await fetch(base + path, {
+    method: init.method ?? 'GET',
+    headers: {
+      Authorization: idToken,
+      ...(init.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+    },
+    body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+  });
+
+  const text = await res.text();
+  const data = text ? safeJson(text) : null;
+  if (!res.ok) {
+    const e = (data ?? {}) as Partial<ApiError>;
+    throw { status: res.status, code: e.code, title: e.title, message: e.message ?? text } as ApiError;
   }
+  return data as T;
+}
 
-  return {
-    claim: (bundleId: string, needId: string) =>
-      call('/runs/claims', { method: 'POST', body: JSON.stringify({ bundleId, needId, qtyMin: 0 }) },
-        crypto.randomUUID()),
-    myRuns: () => call('/runs/mine'),
-  };
+function safeJson(t: string): unknown {
+  try { return JSON.parse(t); } catch { return t; }
 }
