@@ -36,7 +36,7 @@ const intakeTable = buildIntakeTable(data, isProd);
 
 // --- API (REST + Cognito authorizer; wires the claim endpoint + more as routes are added) ---
 const apiStack = backend.createStack('ApiStack');
-const { api } = buildApi(apiStack, { userPool, runsTable, needsTable, inventoryTable });
+const { api, expireDlq } = buildApi(apiStack, { userPool, runsTable, needsTable, inventoryTable });
 
 // --- Event backbone: streams -> publisher -> bus -> projector; + notifications ---
 const eventsStack = backend.createStack('EventsStack');
@@ -53,6 +53,6 @@ buildIntakeService(jobsStack, intakeTable, process.env.MODEL_ID ?? 'in.anthropic
 
 // --- Observability: CloudWatch dashboard + guardrail alarms ---
 const obsStack = backend.createStack('ObservabilityStack');
-buildObservability(obsStack, { api, dlq, alarmEmail: process.env.ALARM_EMAIL });
+buildObservability(obsStack, { api, dlq, expireDlq, alarmEmail: process.env.ALARM_EMAIL });
 
 backend.addOutput({ custom: { apiUrl: api.url } });
