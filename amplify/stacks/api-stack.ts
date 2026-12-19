@@ -7,6 +7,8 @@ import * as iam from 'aws-cdk-lib/aws-iam';
 import * as scheduler from 'aws-cdk-lib/aws-scheduler';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
 import * as destinations from 'aws-cdk-lib/aws-lambda-destinations';
+import * as events from 'aws-cdk-lib/aws-events';
+import * as targets from 'aws-cdk-lib/aws-events-targets';
 
 // Cognito + REST API front door (arch §10, ADR-009/010/011). Written as raw CDK so it type-checks
 // without the Amplify backend package; the deploy path uses Amplify `defineAuth`. Not deployed here.
@@ -85,7 +87,9 @@ export function buildApi(stack: Stack, deps: {
     encryption: sqs.QueueEncryption.KMS_MANAGED,
     retentionPeriod: Duration.days(14),
   });
-  expire.fn.configureAsyncInvoke({
+  // Attach the retry/DLQ to the `live` ALIAS, not the unqualified function: the scheduler invokes
+  // the alias ARN, and EventInvokeConfig is per-qualifier — on $LATEST it would never apply.
+  expire.alias.configureAsyncInvoke({
     retryAttempts: 2,
     onFailure: new destinations.SqsDestination(expireDlq),
   });
@@ -118,6 +122,14 @@ export function buildApi(stack: Stack, deps: {
   const delivery = javaFn('DeliveryFn', RUNS, 'org.blanketrun.runs.DeliveryLambda::handleRequest', deps.runsTable, runsEnv);
   const redirect = javaFn('RedirectFn', RUNS, 'org.blanketrun.runs.RedirectLambda::handleRequest', deps.runsTable, runsEnv);
   const release = javaFn('ReleaseFn', RUNS, 'org.blanketrun.runs.ReleaseLambda::handleRequest', deps.runsTable, runsEnv);
+  // Scheduled backstop: expires overdue leases a missed EventBridge schedule left behind, and logs
+  // pledge-accounting integrity violations + per-run expiry failures (arch §7 self-healing, G1).
+  const recon = javaFn('ReconciliationFn', RUNS, 'org.blanketrun.runs.ReconciliationLambda::handleRequest', deps.runsTable, runsEnv);
+  new events.Rule(stack, 'ReconciliationSchedule', {
+    schedule: events.Schedule.rate(Duration.minutes(5)),
+    targets: [new targets.LambdaFunction(recon.alias)],
+  });
+
   const needs = javaFn('NeedsFn', 'services/needs/target/needs-1.0.0.jar',
     'org.blanketrun.needs.NeedsLambda::handleRequest', deps.needsTable, { NEEDS_TABLE: deps.needsTable.tableName });
   const inventory = javaFn('InventoryFn', 'services/inventory/target/inventory-1.0.0.jar',
