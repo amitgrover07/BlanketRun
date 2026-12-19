@@ -53,7 +53,7 @@ export function buildApi(stack: Stack, deps: {
   // the alias follows it and API Gateway invokes the alias.
   function javaFn(
     id: string, jar: string, handler: string,
-    table: ddb.ITableV2, env: Record<string, string>,
+    table: ddb.ITableV2, env: Record<string, string>, readOnly = false,
   ): { fn: lambda.Function; alias: lambda.Alias } {
     const fn = new lambda.Function(stack, id, {
       runtime: lambda.Runtime.JAVA_21,
@@ -65,7 +65,8 @@ export function buildApi(stack: Stack, deps: {
       code: lambda.Code.fromAsset(jar),
       environment: env,
     });
-    table.grantReadWriteData(fn);
+    // Least privilege: query handlers get read-only table access.
+    if (readOnly) table.grantReadData(fn); else table.grantReadWriteData(fn);
     // The alias shares the function's execution role, so the grant above applies to invocations
     // through the alias as well.
     const alias = new lambda.Alias(stack, `${id}Alias`, { aliasName: 'live', version: fn.currentVersion });
@@ -122,6 +123,7 @@ export function buildApi(stack: Stack, deps: {
   const delivery = javaFn('DeliveryFn', RUNS, 'org.blanketrun.runs.DeliveryLambda::handleRequest', deps.runsTable, runsEnv);
   const redirect = javaFn('RedirectFn', RUNS, 'org.blanketrun.runs.RedirectLambda::handleRequest', deps.runsTable, runsEnv);
   const release = javaFn('ReleaseFn', RUNS, 'org.blanketrun.runs.ReleaseLambda::handleRequest', deps.runsTable, runsEnv);
+  const runGet = javaFn('RunGetFn', RUNS, 'org.blanketrun.runs.RunGetLambda::handleRequest', deps.runsTable, runsEnv, true);
   // Scheduled backstop: expires overdue leases a missed EventBridge schedule left behind, and logs
   // pledge-accounting integrity violations + per-run expiry failures (arch §7 self-healing, G1).
   const recon = javaFn('ReconciliationFn', RUNS, 'org.blanketrun.runs.ReconciliationLambda::handleRequest', deps.runsTable, runsEnv);
@@ -130,8 +132,10 @@ export function buildApi(stack: Stack, deps: {
     targets: [new targets.LambdaFunction(recon.alias)],
   });
 
-  const needs = javaFn('NeedsFn', 'services/needs/target/needs-1.0.0.jar',
-    'org.blanketrun.needs.NeedsLambda::handleRequest', deps.needsTable, { NEEDS_TABLE: deps.needsTable.tableName });
+  const NEEDS_JAR = 'services/needs/target/needs-1.0.0.jar';
+  const needsEnv = { NEEDS_TABLE: deps.needsTable.tableName };
+  const needs = javaFn('NeedsFn', NEEDS_JAR, 'org.blanketrun.needs.NeedsLambda::handleRequest', deps.needsTable, needsEnv);
+  const needsGet = javaFn('NeedsGetFn', NEEDS_JAR, 'org.blanketrun.needs.NeedsGetLambda::handleRequest', deps.needsTable, needsEnv, true);
   const inventory = javaFn('InventoryFn', 'services/inventory/target/inventory-1.0.0.jar',
     'org.blanketrun.inventory.InventoryLambda::handleRequest', deps.inventoryTable, { INVENTORY_TABLE: deps.inventoryTable.tableName });
 
@@ -155,13 +159,16 @@ export function buildApi(stack: Stack, deps: {
   const runs = api.root.addResource('runs');
   runs.addResource('claims').addMethod('POST', integ(claim), opts);           // VOLUNTEER
   const runId = runs.addResource('{runId}');
+  runId.addMethod('GET', integ(runGet), opts);                                // VOLUNTEER/LEAD (track)
   runId.addResource('pickup').addMethod('POST', integ(pickup), opts);         // LEAD
   runId.addResource('delivery').addMethod('POST', integ(delivery), opts);     // VOLUNTEER
   runId.addResource('redirect').addMethod('POST', integ(redirect), opts);     // LEAD/ADMIN
   runId.addResource('release').addMethod('POST', integ(release), opts);       // VOLUNTEER
 
   // Demand + supply intake.
-  api.root.addResource('needs').addMethod('POST', integ(needs), opts);        // SHELTER
+  const needsRes = api.root.addResource('needs');
+  needsRes.addMethod('POST', integ(needs), opts);                             // SHELTER
+  needsRes.addMethod('GET', integ(needsGet), opts);                           // SHELTER/LEAD (?shelterId)
   api.root.addResource('bundles').addMethod('POST', integ(inventory), opts);  // LEAD
   return { api, expireDlq };
 }
