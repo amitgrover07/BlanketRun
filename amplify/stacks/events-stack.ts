@@ -33,7 +33,7 @@ export function buildEventBackbone(stack: Stack, deps: { tables: ddb.TableV2[]; 
     memorySize: 1024,
     timeout: Duration.seconds(15),
     handler: 'org.blanketrun.runs.ProjectionLambda::handleRequest',
-    code: lambda.Code.fromAsset('services/runs/target/runs-service.jar'),
+    code: lambda.Code.fromAsset('services/runs/target/runs-1.0.0.jar'),
     environment: { RUNS_TABLE: runsTable.tableName },
   });
   runsTable.grantReadWriteData(projector);   // the projector writes ALLOC/PLEDGE/VOL into RunsTable
