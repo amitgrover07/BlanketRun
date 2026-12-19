@@ -3,6 +3,7 @@ package org.blanketrun.runs;
 import com.amazonaws.services.lambda.runtime.Context;
 import com.amazonaws.services.lambda.runtime.RequestHandler;
 import com.amazonaws.services.lambda.runtime.events.ScheduledEvent;
+import org.blanketrun.common.Emf;
 import software.amazon.awssdk.http.urlconnection.UrlConnectionHttpClient;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 
@@ -29,6 +30,8 @@ public class ReconciliationLambda implements RequestHandler<ScheduledEvent, Stri
   @Override
   public String handleRequest(ScheduledEvent event, Context ctx) {
     var report = service.reconcile(Instant.now());
+    // Feed the G1 guardrail metric/alarm every cycle (0 keeps the metric live without alarming).
+    Emf.count("BlanketRun", "IntegrityViolation", report.integrityViolations().size());
     if (ctx != null && !report.integrityViolations().isEmpty()) {
       // Surfaced to CloudWatch Logs; the observability stack alarms on this log pattern.
       ctx.getLogger().log("INTEGRITY_VIOLATION count=" + report.integrityViolations().size()

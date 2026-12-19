@@ -163,5 +163,5 @@ export function buildApi(stack: Stack, deps: {
   // Demand + supply intake.
   api.root.addResource('needs').addMethod('POST', integ(needs), opts);        // SHELTER
   api.root.addResource('bundles').addMethod('POST', integ(inventory), opts);  // LEAD
-  return { api };
+  return { api, expireDlq };
 }

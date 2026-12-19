@@ -6,6 +6,7 @@ import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyResponseEvent
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.blanketrun.common.ApiError;
 import org.blanketrun.common.Auth;
+import org.blanketrun.common.Emf;
 import org.blanketrun.common.Http;
 import software.amazon.awssdk.http.urlconnection.UrlConnectionHttpClient;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
@@ -49,8 +50,12 @@ public class ClaimLambda implements RequestHandler<APIGatewayProxyRequestEvent, 
       Body b = JSON.readValue(req.getBody(), Body.class);
       var res = service.claim(new ClaimCommand(b.bundleId(), b.needId(), userId, orgId,
           Auth.cityId(claims), b.qtyMin()));
+      Emf.count("BlanketRun", "ClaimSucceeded", 1);
       return Http.json(201, res);
     } catch (ApiError e) {
+      // A 409 is the single-winner race losing the bundle — a healthy outcome, but the conflict rate
+      // is a guardrail signal (dashboard: success vs conflict).
+      if (e.status == 409) Emf.count("BlanketRun", "ClaimConflict", 1);
       return Http.fromError(e);
     } catch (Exception e) {
       return Http.problem(500, "INTERNAL", "Something went wrong");

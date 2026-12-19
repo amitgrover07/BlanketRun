@@ -2,6 +2,7 @@ import { Duration, Stack } from 'aws-cdk-lib';
 import * as cw from 'aws-cdk-lib/aws-cloudwatch';
 import * as cwActions from 'aws-cdk-lib/aws-cloudwatch-actions';
 import * as sns from 'aws-cdk-lib/aws-sns';
+import * as subs from 'aws-cdk-lib/aws-sns-subscriptions';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
 import * as apigw from 'aws-cdk-lib/aws-apigateway';
 
@@ -16,8 +17,15 @@ function metric(name: string, stat = 'Sum'): cw.Metric {
   return new cw.Metric({ namespace: NS, metricName: name, statistic: stat, period: Duration.minutes(5) });
 }
 
-export function buildObservability(stack: Stack, deps: { api: apigw.RestApi; dlq: sqs.IQueue; alarmEmail?: string }) {
+export function buildObservability(stack: Stack, deps: {
+  api: apigw.RestApi; dlq: sqs.IQueue; expireDlq?: sqs.IQueue; alarmEmail?: string;
+}) {
   const topic = new sns.Topic(stack, 'AlarmsTopic', { displayName: 'BlanketRun alarms' });
+  // Without a subscription the alarms fire into the void. Subscribe the ops email when configured
+  // (ALARM_EMAIL env -> backend.ts). The subscriber must confirm the emailed opt-in once.
+  if (deps.alarmEmail) {
+    topic.addSubscription(new subs.EmailSubscription(deps.alarmEmail));
+  }
 
   const apiLatencyP95 = new cw.Metric({
     namespace: 'AWS/ApiGateway', metricName: 'Latency',
@@ -50,6 +58,12 @@ export function buildObservability(stack: Stack, deps: { api: apigw.RestApi; dlq
       comparisonOperator: cw.ComparisonOperator.GREATER_THAN_THRESHOLD,
       alarmDescription: 'An event landed in the dead-letter queue' }),
   ];
+  const expireDlqDepth = deps.expireDlq?.metricApproximateNumberOfMessagesVisible({ period: Duration.minutes(5) });
+  if (expireDlqDepth) {
+    alarms.push(new cw.Alarm(stack, 'ExpireDlqDepthAlarm', { metric: expireDlqDepth, threshold: 0,
+      evaluationPeriods: 1, comparisonOperator: cw.ComparisonOperator.GREATER_THAN_THRESHOLD,
+      alarmDescription: 'A lease-expiry invocation exhausted retries and landed in its DLQ (a bundle may stay locked)' }));
+  }
   alarms.forEach((a) => a.addAlarmAction(new cwActions.SnsAction(topic)));
 
   const dashboard = new cw.Dashboard(stack, 'GuardrailsDashboard', { dashboardName: 'BlanketRun-Guardrails' });
@@ -63,6 +77,9 @@ export function buildObservability(stack: Stack, deps: { api: apigw.RestApi; dlq
     new cw.GraphWidget({ title: 'Mid-route alert latency ms p95 (G16)',
       left: [metric('AlertLatencyMs', 'p95')], width: 12 }),
   );
+  if (expireDlqDepth) {
+    dashboard.addWidgets(new cw.SingleValueWidget({ title: 'Lease-expiry DLQ depth', metrics: [expireDlqDepth], width: 6 }));
+  }
 
   return { topic, dashboard };
 }
