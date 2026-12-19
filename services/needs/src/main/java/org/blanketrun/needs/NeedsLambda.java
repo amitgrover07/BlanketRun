@@ -46,6 +46,11 @@ public class NeedsLambda implements RequestHandler<APIGatewayProxyRequestEvent, 
       String cityId = Auth.cityId(claims);
       Body b = JSON.readValue(req.getBody(), Body.class);
       validate(b);
+      // Object-level authz: a SHELTER user may post only for their own shelter (admin-set
+      // custom:shelterId), not any shelter in the org. Without a binding they cannot post.
+      String ownShelter = Auth.shelterId(claims);
+      if (ownShelter == null) throw new ApiError(403, "NO_SHELTER_BINDING", "User is not assigned to a shelter");
+      if (!ownShelter.equals(b.shelterId())) throw new ApiError(403, "FORBIDDEN", "Not your shelter");
       // Cross-tenant IDOR guard: the shelter must exist in this org's registry.
       String shelterOrg = service.shelterOrg(b.shelterId());
       if (shelterOrg == null) throw new ApiError(404, "UNKNOWN_SHELTER", "No such shelter");

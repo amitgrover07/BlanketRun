@@ -23,9 +23,14 @@ class NeedsLambdaTest {
     return new APIGatewayProxyRequestEvent().withRequestContext(ctx).withBody(body);
   }
 
+  // Claims for a SHELTER user bound (custom:shelterId) to the given shelter.
+  static Map<String,Object> shelter(String shelterId) {
+    return Map.of("sub", "c1", "custom:orgId", "org1", "custom:status", "APPROVED",
+        "cognito:groups", "SHELTER", "custom:shelterId", shelterId);
+  }
+
   @Test void shelterPostsNeed201() {
-    var r = lambda.handleRequest(req(
-        Map.of("sub", "c1", "custom:orgId", "org1", "custom:status", "APPROVED", "cognito:groups", "SHELTER"),
+    var r = lambda.handleRequest(req(shelter("s1"),
         "{\"shelterId\":\"s1\",\"itemType\":\"BLANKET\",\"size\":\"ADULT\",\"requested\":25,\"urgency\":\"TONIGHT\"}"), null);
     assertEquals(201, r.getStatusCode());
     assertTrue(r.getBody().contains("needIds"));
@@ -33,22 +38,20 @@ class NeedsLambdaTest {
 
   @Test void crossOrgShelterIs403() {
     svc.applyShelterRegistered("s2", "org2", "MEN", "Other org shelter");
-    var r = lambda.handleRequest(req(
-        Map.of("sub", "c1", "custom:orgId", "org1", "custom:status", "APPROVED", "cognito:groups", "SHELTER"),
+    // Caller is bound to s2 (passes own-shelter check) but s2 is in org2 -> cross-org guard 403.
+    var r = lambda.handleRequest(req(shelter("s2"),
         "{\"shelterId\":\"s2\",\"itemType\":\"BLANKET\",\"size\":\"ADULT\",\"requested\":25,\"urgency\":\"TONIGHT\"}"), null);
     assertEquals(403, r.getStatusCode());
   }
 
   @Test void unknownShelterIs404() {
-    var r = lambda.handleRequest(req(
-        Map.of("sub", "c1", "custom:orgId", "org1", "custom:status", "APPROVED", "cognito:groups", "SHELTER"),
+    var r = lambda.handleRequest(req(shelter("nope"),
         "{\"shelterId\":\"nope\",\"itemType\":\"BLANKET\",\"size\":\"ADULT\",\"requested\":25,\"urgency\":\"TONIGHT\"}"), null);
     assertEquals(404, r.getStatusCode());
   }
 
   @Test void badInputIs400() {
-    var r = lambda.handleRequest(req(
-        Map.of("sub", "c1", "custom:orgId", "org1", "custom:status", "APPROVED", "cognito:groups", "SHELTER"),
+    var r = lambda.handleRequest(req(shelter("s1"),
         "{\"shelterId\":\"s1\",\"itemType\":\"ROCKET\",\"size\":\"ADULT\",\"requested\":25,\"urgency\":\"TONIGHT\"}"), null);
     assertEquals(400, r.getStatusCode());
   }
@@ -56,6 +59,21 @@ class NeedsLambdaTest {
   @Test void nonShelterIs403() {
     var r = lambda.handleRequest(req(
         Map.of("sub", "c1", "custom:orgId", "org1", "custom:status", "APPROVED", "cognito:groups", "VOLUNTEER"),
+        "{\"shelterId\":\"s1\",\"itemType\":\"BLANKET\",\"size\":\"ADULT\",\"requested\":25,\"urgency\":\"TONIGHT\"}"), null);
+    assertEquals(403, r.getStatusCode());
+  }
+
+  @Test void shelterCannotPostToAnotherShelterInSameOrg() {
+    svc.applyShelterRegistered("s9", "org1", "WOMEN", "Sibling shelter (same org)");
+    // Bound to s1, attempts to post for s9 (same org) -> intra-org IDOR blocked.
+    var r = lambda.handleRequest(req(shelter("s1"),
+        "{\"shelterId\":\"s9\",\"itemType\":\"BLANKET\",\"size\":\"ADULT\",\"requested\":25,\"urgency\":\"TONIGHT\"}"), null);
+    assertEquals(403, r.getStatusCode());
+  }
+
+  @Test void shelterWithoutBindingIs403() {
+    var r = lambda.handleRequest(req(
+        Map.of("sub", "c1", "custom:orgId", "org1", "custom:status", "APPROVED", "cognito:groups", "SHELTER"),
         "{\"shelterId\":\"s1\",\"itemType\":\"BLANKET\",\"size\":\"ADULT\",\"requested\":25,\"urgency\":\"TONIGHT\"}"), null);
     assertEquals(403, r.getStatusCode());
   }

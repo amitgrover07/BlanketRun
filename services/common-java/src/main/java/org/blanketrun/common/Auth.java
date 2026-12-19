@@ -27,6 +27,17 @@ public final class Auth {
     return v != null ? v.toString() : "del";
   }
 
+  /**
+   * Shelter the user is bound to (admin-set {@code custom:shelterId}), or null if unassigned.
+   * Object-level authz for SHELTER users keys off this: a shelter user may only act on their own
+   * shelter. The app client cannot write it (writeAttributes are restricted to email), so a user
+   * cannot self-assign a shelter.
+   */
+  public static String shelterId(Map<String, Object> claims) {
+    Object v = claims.get("custom:shelterId");
+    return v != null ? v.toString() : null;
+  }
+
   /** Cognito puts groups in the `cognito:groups` claim (comma- or space-separated, or a list). */
   public static boolean hasGroup(Map<String, Object> claims, String group) {
     Object g = claims.get("cognito:groups");

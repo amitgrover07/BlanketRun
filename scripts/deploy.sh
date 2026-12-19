@@ -37,7 +37,8 @@ if ! aws bedrock list-foundation-models --region "$AWS_REGION" \
 fi
 
 echo "==> 2. Build Lambda fat jars (CDK references services/*/target/*-1.0.0.jar)"
-( cd services && MAVEN_OPTS="-Xmx512m" ./mvnw -q -B -DskipTests package )
+chmod +x services/mvnw 2>/dev/null || true          # git clone can drop the exec bit
+( cd services && MAVEN_OPTS="-Xmx512m" sh ./mvnw -q -B -DskipTests package )
 ls -1 services/{runs,needs,inventory,org}/target/*-1.0.0.jar
 
 echo "==> 3. Install infra dependencies (repo root)"
