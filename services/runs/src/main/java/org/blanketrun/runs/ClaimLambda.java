@@ -9,6 +9,7 @@ import org.blanketrun.common.Auth;
 import org.blanketrun.common.Http;
 import software.amazon.awssdk.http.urlconnection.UrlConnectionHttpClient;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
+import software.amazon.awssdk.services.scheduler.SchedulerClient;
 
 /** POST /runs/claims — HTTP adapter over {@link ClaimService}. orgId/userId come from the JWT, not the body. */
 public class ClaimLambda implements RequestHandler<APIGatewayProxyRequestEvent, APIGatewayProxyResponseEvent> {
@@ -19,11 +20,22 @@ public class ClaimLambda implements RequestHandler<APIGatewayProxyRequestEvent, 
 
   public ClaimLambda(ClaimService service) { this.service = service; }
 
-  // Lambda entry: build from environment (real lease scheduler deferred).
+  // Lambda entry: build from environment. The lease scheduler is real when the scheduler env is
+  // present (deployed), and a no-op otherwise (local sim / tests that don't exercise expiry).
   public ClaimLambda() {
     DynamoDbClient ddb = DynamoDbClient.builder().httpClient(UrlConnectionHttpClient.create()).build();
     int lease = Integer.parseInt(System.getenv().getOrDefault("LEASE_MINUTES", "60"));
-    this.service = new ClaimService(ddb, System.getenv("RUNS_TABLE"), lease, new NoopLeaseScheduler());
+    this.service = new ClaimService(ddb, System.getenv("RUNS_TABLE"), lease, buildScheduler());
+  }
+
+  private static LeaseScheduler buildScheduler() {
+    String group = System.getenv("SCHEDULE_GROUP");
+    String fnArn = System.getenv("EXPIRE_FN_ARN");
+    String roleArn = System.getenv("SCHEDULER_ROLE_ARN");
+    if (group == null || fnArn == null || roleArn == null) return new NoopLeaseScheduler();
+    return new EventBridgeLeaseScheduler(
+        SchedulerClient.builder().httpClient(UrlConnectionHttpClient.create()).build(),
+        group, fnArn, roleArn);
   }
 
   @Override
