@@ -55,9 +55,15 @@ ls -1 services/runs/target/runs-1.0.0.jar services/needs/target/needs-1.0.0.jar 
       services/inventory/target/inventory-1.0.0.jar services/org/target/org-1.0.0.jar
 
 # ---- install infra deps + type-check ----
-# npm install (not ci): the committed lock can be out of sync with the CloudShell
-# npm/node, and ci is strict. install reconciles and refreshes node_modules.
-npm install --no-audit --no-fund
+# Prefer `npm ci` (reproducible, verifies the committed lock's pinned versions +
+# integrity hashes). The committed lock is authored on Windows and omits Linux-only
+# OPTIONAL deps (e.g. the `bare` runtime's platform packages), so strict ci can fail
+# on CloudShell with "Missing: ... from lock file". Fall back to `npm install`, which
+# still honors the locked versions/hashes and only resolves those platform optionals.
+npm ci --no-audit --no-fund || {
+  echo "npm ci failed (cross-platform lock optional-dep drift); reconciling with npm install"
+  npm install --no-audit --no-fund
+}
 npx tsc -p tsconfig.json --noEmit
 
 # ---- deploy ALL stacks (first run also bootstraps CDK in this account/region) ----
