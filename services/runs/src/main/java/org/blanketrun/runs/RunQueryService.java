@@ -11,6 +11,10 @@ import java.util.Map;
  * Read model for a single run (volunteer/lead run tracking). Returns only client-safe fields — never
  * the pickup-code hash, the outbox columns (lastEvent/lastEventData) or the GSI projection keys — and
  * scopes by orgId so a cross-tenant id reads as not-found (hides existence rather than 403).
+ *
+ * <p>Object-level authorization: a non-privileged caller (volunteer) may read only their OWN run;
+ * a run owned by another volunteer reads as not-found. LEAD/ADMIN (privileged) may read any run in
+ * their org — these are the roles that coordinate and reassign runs.
  */
 public class RunQueryService {
   private final DynamoDbClient ddb;
@@ -18,12 +22,19 @@ public class RunQueryService {
 
   public RunQueryService(DynamoDbClient ddb, String table) { this.ddb = ddb; this.table = table; }
 
-  /** @return safe run projection, or {@code null} if absent or owned by another org. */
-  public Map<String, Object> get(String runId, String callerOrgId) {
+  /**
+   * @param callerSub   the caller's Cognito sub (volunteer identity)
+   * @param privileged  true when the caller is LEAD/ADMIN (may read any in-org run)
+   * @return safe run projection, or {@code null} if absent, owned by another org, or — for a
+   *         non-privileged caller — owned by another volunteer.
+   */
+  public Map<String, Object> get(String runId, String callerOrgId, String callerSub, boolean privileged) {
     var item = ddb.getItem(GetItemRequest.builder().tableName(table).key(RunsKeys.run(runId)).build()).item();
     if (item == null || item.isEmpty()) return null;
     var orgId = item.get("orgId");
     if (orgId == null || !callerOrgId.equals(orgId.s())) return null;
+    var vol = item.get("volunteerId");
+    if (!privileged && (vol == null || !callerSub.equals(vol.s()))) return null;
 
     var out = new LinkedHashMap<String, Object>();
     out.put("runId", runId);

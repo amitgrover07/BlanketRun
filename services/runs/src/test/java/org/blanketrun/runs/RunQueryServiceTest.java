@@ -32,8 +32,8 @@ class RunQueryServiceTest {
         Map.entry("GSI1PK", s("VOL#u1"))))).build());
   }
 
-  @Test void returnsSafeFieldsForSameOrg() {
-    var run = svc.get("r1", "org1");
+  @Test void ownerVolunteerSeesSafeFields() {
+    var run = svc.get("r1", "org1", "u1", false);   // caller is the owning volunteer
     assertNotNull(run);
     assertEquals("CLAIMED", run.get("state"));
     assertEquals("b1", run.get("bundleId"));
@@ -43,7 +43,7 @@ class RunQueryServiceTest {
   }
 
   @Test void neverLeaksSecretOrInternalFields() {
-    var run = svc.get("r1", "org1");
+    var run = svc.get("r1", "org1", "u1", false);
     assertFalse(run.containsKey("pickupCodeHash"), "pickup code hash must never be returned");
     assertFalse(run.containsKey("lastEventData"));
     assertFalse(run.containsKey("lastEvent"));
@@ -51,10 +51,18 @@ class RunQueryServiceTest {
   }
 
   @Test void hidesRunsFromAnotherOrg() {
-    assertNull(svc.get("r1", "other-org"), "cross-tenant read returns not-found, not 403");
+    assertNull(svc.get("r1", "other-org", "u1", true), "cross-tenant read returns not-found, not 403");
+  }
+
+  @Test void nonOwnerVolunteerCannotReadAnothersRun() {
+    assertNull(svc.get("r1", "org1", "u2", false), "intra-org IDOR: other volunteer reads not-found");
+  }
+
+  @Test void leadOrAdminCanReadAnyInOrgRun() {
+    assertNotNull(svc.get("r1", "org1", "lead-sub", true), "privileged caller reads any in-org run");
   }
 
   @Test void missingRunReturnsNull() {
-    assertNull(svc.get("nope", "org1"));
+    assertNull(svc.get("nope", "org1", "u1", false));
   }
 }

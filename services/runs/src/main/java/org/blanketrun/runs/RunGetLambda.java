@@ -28,7 +28,8 @@ public class RunGetLambda implements RequestHandler<APIGatewayProxyRequestEvent,
       Auth.requireAnyGroup(claims, "VOLUNTEER", "LEAD", "ADMIN");
       Auth.requireApproved(claims);
       String runId = Handlers.pathRunId(req);
-      var run = service.get(runId, Auth.orgId(claims));
+      boolean privileged = Auth.hasGroup(claims, "LEAD") || Auth.hasGroup(claims, "ADMIN");
+      var run = service.get(runId, Auth.orgId(claims), Auth.sub(claims), privileged);
       if (run == null) throw new ApiError(404, "RUN_NOT_FOUND", "No such run");
       return Http.json(200, run);
     } catch (ApiError e) {
