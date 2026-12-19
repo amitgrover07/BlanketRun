@@ -49,7 +49,7 @@ buildNotificationService(eventsStack, { bus, table: notifTable });
 // --- Scheduled / AI jobs ---
 const jobsStack = backend.createStack('JobsStack');
 buildForecastJob(jobsStack, forecastTable);
-buildIntakeService(jobsStack, intakeTable, process.env.MODEL_ID ?? 'in.anthropic.claude-haiku-4-5-v1:0');
+buildIntakeService(jobsStack, intakeTable, process.env.MODEL_ID ?? 'in.anthropic.claude-haiku-4-5-20251001-v1:0');
 
 // --- Observability: CloudWatch dashboard + guardrail alarms ---
 const obsStack = backend.createStack('ObservabilityStack');

@@ -16,7 +16,7 @@ set -euo pipefail
 # ---- config (edit if needed) ----
 export AWS_REGION="${AWS_REGION:-ap-south-1}"
 export ALARM_EMAIL="${ALARM_EMAIL:-grover.amit443@gmail.com}"
-export MODEL_ID="${MODEL_ID:-in.anthropic.claude-haiku-4-5-v1:0}"
+export MODEL_ID="${MODEL_ID:-in.anthropic.claude-haiku-4-5-20251001-v1:0}"
 
 # ---- build root on the big ephemeral overlay, never $HOME ----
 BUILD_ROOT="${BUILD_ROOT:-/tmp/blanketrun}"

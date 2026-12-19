@@ -16,7 +16,7 @@ set -euo pipefail
 # ---- config (override via env) ----
 : "${AWS_REGION:=ap-south-1}"                                   # Mumbai: Delhi latency + data residency
 : "${ALARM_EMAIL:=}"                                            # SNS guardrail alerts (optional but recommended)
-: "${MODEL_ID:=in.anthropic.claude-haiku-4-5-v1:0}"             # Bedrock India inference profile
+: "${MODEL_ID:=in.anthropic.claude-haiku-4-5-20251001-v1:0}"    # Bedrock India inference profile
 export AWS_REGION MODEL_ID
 [ -n "$ALARM_EMAIL" ] && export ALARM_EMAIL
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
