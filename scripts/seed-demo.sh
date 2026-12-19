@@ -11,7 +11,9 @@ set -euo pipefail
 
 export AWS_REGION="${AWS_REGION:-ap-south-1}"
 ORG="${ORG:-ORG1}"; CITY="${CITY:-DEL}"; SHELTER="${SHELTER:-SH1}"; POINT="${POINT:-POINT1}"
-PASS="${PASS:-Blanket#Run123}"
+# No hardcoded credential: use an explicit PASS from the environment, else generate a random one
+# that satisfies the pool policy (upper/lower/number/symbol, >=8) and print it to the operator only.
+PASS="${PASS:-$(printf 'Aa1#%s' "$(openssl rand -base64 15 | tr -dc 'A-Za-z0-9')")}"
 
 OUT="amplify_outputs.json"
 [ -f "$OUT" ] || { echo "No $OUT here — run from the repo root after deploying."; exit 1; }

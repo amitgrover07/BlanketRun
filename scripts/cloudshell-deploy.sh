@@ -106,7 +106,11 @@ POOL_ID="$(rd 'auth.user_pool_id')"
 CLIENT_ID="$(rd 'auth.user_pool_client_id')"
 
 echo "building web UI..."
-( cd web && npm install --no-audit --no-fund --no-progress && npm run build )
+# Reproducible install from the committed web lock; --ignore-scripts limits install-time exec
+# surface (vite/esbuild resolve via optional platform deps, no postinstall needed). Fall back to
+# npm install only on the Windows->Linux optional-dep drift, same as the infra install.
+( cd web && { npm ci --ignore-scripts --no-audit --no-fund --no-progress \
+    || npm install --ignore-scripts --no-audit --no-fund --no-progress; } && npm run build )
 # Runtime config (Cognito + API) written AFTER the build so the bundle is environment-agnostic.
 cat > web/dist/config.json <<JSON
 {"apiUrl":"$API_URL","userPoolId":"$POOL_ID","userPoolClientId":"$CLIENT_ID","region":"$AWS_REGION"}
