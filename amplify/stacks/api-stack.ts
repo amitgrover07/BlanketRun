@@ -5,6 +5,8 @@ import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as ddb from 'aws-cdk-lib/aws-dynamodb';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as scheduler from 'aws-cdk-lib/aws-scheduler';
+import * as sqs from 'aws-cdk-lib/aws-sqs';
+import * as destinations from 'aws-cdk-lib/aws-lambda-destinations';
 
 // Cognito + REST API front door (arch §10, ADR-009/010/011). Written as raw CDK so it type-checks
 // without the Amplify backend package; the deploy path uses Amplify `defineAuth`. Not deployed here.
@@ -75,6 +77,18 @@ export function buildApi(stack: Stack, deps: {
   // the lease deadline; ExpireFn releases the bundle/pledge if the volunteer didn't complete in time
   // (arch §7, ADR-012). Build the expire target + schedule plumbing first so ClaimFn can reference it.
   const expire = javaFn('ExpireFn', RUNS, 'org.blanketrun.runs.ExpireLambda::handleRequest', deps.runsTable, runsEnv);
+  // ExpireService rethrows on transient transaction conflicts/throttling (vs. the benign "run already
+  // terminal" no-op) so the async invocation is retried; failures after retries land here instead of
+  // being lost, leaving a bundle silently locked. Reconciliation is the eventual backstop.
+  const expireDlq = new sqs.Queue(stack, 'ExpireDlq', {
+    enforceSSL: true,
+    encryption: sqs.QueueEncryption.KMS_MANAGED,
+    retentionPeriod: Duration.days(14),
+  });
+  expire.fn.configureAsyncInvoke({
+    retryAttempts: 2,
+    onFailure: new destinations.SqsDestination(expireDlq),
+  });
   const leaseGroupName = `blanketrun-leases-${stack.node.addr.slice(0, 8)}`;
   new scheduler.CfnScheduleGroup(stack, 'LeaseScheduleGroup', { name: leaseGroupName });
   // Role EventBridge Scheduler assumes to invoke the expire alias.
