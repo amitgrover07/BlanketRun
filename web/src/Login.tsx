@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { signIn, confirmSignIn } from 'aws-amplify/auth';
+import QRCode from 'qrcode';
 import type { AuthMode } from './amplify';
 
 type Step = 'signin' | 'newPassword' | 'totpSetup' | 'totpCode';
@@ -25,6 +26,7 @@ export default function Login({
   const [code, setCode] = useState('');
   const [totpSecret, setTotpSecret] = useState<string | null>(null);
   const [totpUri, setTotpUri] = useState<string | null>(null);
+  const [totpQr, setTotpQr] = useState<string | null>(null);   // QR image (data URL) of the otpauth URI
   const [step, setStep] = useState<Step>('signin');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -37,7 +39,13 @@ export default function Login({
     if (s === 'CONTINUE_SIGN_IN_WITH_TOTP_SETUP') {
       const d = nextStep.totpSetupDetails;
       setTotpSecret(d?.sharedSecret ?? null);
-      try { setTotpUri(d?.getSetupUri('Blanket Run', email).toString() ?? null); } catch { setTotpUri(null); }
+      let uri: string | null = null;
+      try { uri = d?.getSetupUri('Blanket Run', email).toString() ?? null; } catch { uri = null; }
+      setTotpUri(uri);
+      // Render a QR of the CURRENT otpauth URI so the user scans instead of typing. Generated locally
+      // (the URI carries the TOTP secret) - never sent to any external service.
+      setTotpQr(null);
+      if (uri) QRCode.toDataURL(uri, { margin: 1, width: 192 }).then(setTotpQr).catch(() => setTotpQr(null));
       setCode(''); setStep('totpSetup'); return;
     }
     if (s === 'CONFIRM_SIGN_IN_WITH_TOTP_CODE') { setCode(''); setStep('totpCode'); return; }
@@ -69,7 +77,7 @@ export default function Login({
     const next: AuthMode = mode === 'admin' ? 'main' : 'admin';
     // reset the whole form when switching pools
     setStep('signin'); setErr(null); setPassword(''); setNewPw(''); setNewPw2(''); setCode('');
-    setTotpSecret(null); setTotpUri(null);
+    setTotpSecret(null); setTotpUri(null); setTotpQr(null);
     onSwitchMode(next);
   }
 
@@ -108,13 +116,19 @@ export default function Login({
 
         {step === 'totpSetup' && (
           <form onSubmit={doCode}>
-            <div className="hint">Admin accounts require an authenticator app. Add this account to your app,
-              then enter the 6-digit code.</div>
+            <div className="hint">Admin accounts require an authenticator app. Scan this QR with Google
+              Authenticator / Microsoft Authenticator / Authy, then enter the 6-digit code it shows.</div>
+            {totpQr && (
+              <div style={{ textAlign: 'center', margin: '10px 0' }}>
+                <img src={totpQr} alt="Authenticator setup QR code" width={192} height={192}
+                  style={{ border: '1px solid var(--line, #e5e7eb)', borderRadius: 8 }} />
+              </div>
+            )}
             {totpSecret && (<>
-              <p className="sub" style={{ margin: '8px 0 2px' }}>Secret key (if you cannot scan):</p>
+              <p className="sub" style={{ margin: '8px 0 2px' }}>Can't scan? Enter this secret key manually:</p>
               <code className="mono" style={{ wordBreak: 'break-all' }}>{totpSecret}</code>
             </>)}
-            {totpUri && <p style={{ marginTop: 8 }}><a href={totpUri}>Open in authenticator app</a></p>}
+            {totpUri && <p style={{ marginTop: 8 }}><a href={totpUri}>Open in authenticator app (phone)</a></p>}
             <label>6-digit code</label>
             <input inputMode="numeric" pattern="[0-9]*" maxLength={6} value={code}
               onChange={(e) => setCode(e.target.value)} required />
