@@ -80,14 +80,16 @@ A live table of this shelter's needs, **sorted by urgency then oldest-first**, w
 **Dashboard tiles**: open needs across the org, how many are needed tonight, available
 bundles, and total units on offer.
 
-**Open needs across the org** (full-width table)
+**Step 1 - Pick an open need to supply** (full-width table)
 
-Every open need in your org, **sorted by urgency then oldest-first**. Use the top rows to
-decide what supply to register next. Urgency badges make `TONIGHT` needs obvious.
+Every open need in your org, **sorted by urgency then oldest-first**, with a radio indicator
+per row. **Click a row** and the bundle form below is pre-filled with that need's item type,
+size, and quantity - no retyping. Urgency badges make `TONIGHT` needs obvious.
 
-**Register a supply bundle** (left card)
+**Step 2 - Register a supply bundle** (left card)
 
-1. Set the **Collection point id** (e.g. POINT1), **Item type**, **Size**, and **Quantity**.
+1. If you clicked a need, item / size / quantity are already set (a hint shows which need);
+   otherwise set them yourself. Adjust the **Collection point id** and **Quantity** as needed.
 2. Click **Create bundle**. It appears on the volunteer board within a few seconds.
 
 **Confirm pickup** (right card)
