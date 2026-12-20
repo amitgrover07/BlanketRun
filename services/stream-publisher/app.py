@@ -13,7 +13,7 @@ ALLOWED_DETAIL_TYPES = {
     "BundleCreated", "BundleVoided", "BundleAdjusted", "UserApproved",
     "ShelterRegistered", "CollectionPointRegistered",
     "RunClaimed", "RunReleased", "RunExpired", "RunPickedUp",
-    "RunDelivered", "RunRedirected", "RunNeedsAttention",
+    "RunDelivered", "RunRedirected", "RunReturned", "RunNeedsAttention",
 }
 
 EVENTBRIDGE_MAX_ENTRIES = 10  # PutEvents hard limit per call

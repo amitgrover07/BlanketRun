@@ -59,6 +59,7 @@ export default function LeadPanel({ user, onChange }: { user: UserInfo; onChange
   const fromNeed = needs.find((n) => n.needId === fromNeedId);
   const selRun = runs.find((r) => r.runId === runId);
   const canPickup = selRun && selRun.state === 'CLAIMED';
+  const canReturn = selRun && (selRun.state === 'PICKED_UP' || selRun.state === 'REDIRECTED');
 
   async function createBundle(e: React.FormEvent) {
     e.preventDefault();
@@ -193,7 +194,7 @@ export default function LeadPanel({ user, onChange }: { user: UserInfo; onChange
         </table>
       </Card>
 
-      <Card title="Step 3 - Confirm pickup" sub="In-flight runs in your org. Click a CLAIMED run, then confirm the volunteer has picked up the bundle.">
+      <Card title="Step 3 - Confirm pickup or return" sub="In-flight runs in your org. Confirm pickup when a volunteer collects a CLAIMED bundle, or Confirm return if a volunteer brings back an undeliverable PICKED_UP bundle.">
         <button className="ghost sm" onClick={load}>Refresh</button>
         <table style={{ marginTop: 12 }}>
           <thead><tr><th></th><th>State</th><th>Need # · Shelter · Item</th><th>Need Status</th><th>Point · Code · Items</th><th>Volunteer</th><th>Qty</th></tr></thead>
@@ -221,7 +222,7 @@ export default function LeadPanel({ user, onChange }: { user: UserInfo; onChange
         </table>
         {selRun && (selRun.needStatus === 'CANCELLED' || selRun.needStatus === 'FULFILLED') && (
           <div className="msg err" style={{ marginTop: 10 }}>
-            Heads up: target need is <b>{selRun.needStatus}</b>. Have the volunteer release or redirect this run.
+            Heads up: target need is <b>{selRun.needStatus}</b>. Have the volunteer release or redirect this run, or click <b>Confirm return to point</b> if they physically returned the bundle.
           </div>
         )}
         <div className="row-actions" style={{ marginTop: 10 }}>
@@ -229,8 +230,9 @@ export default function LeadPanel({ user, onChange }: { user: UserInfo; onChange
         </div>
         <div className="row-actions" style={{ marginTop: 8 }}>
           <button disabled={busy || !canPickup} onClick={() => runAction('Pickup confirmed', 'pickup')}>Confirm pickup</button>
+          <button className="ghost" disabled={busy || !canReturn} onClick={() => runAction('Returned to collection point (bundle available again)', 'return')}>Confirm return to point</button>
           {selRun && selRun.state !== 'CLAIMED' && (
-            <span className="sub">Already {selRun.state} — waiting for the volunteer to mark delivered.</span>
+            <span className="sub">Already {selRun.state} — volunteer can deliver, redirect, or return it to the point.</span>
           )}
         </div>
         <Msg m={runMsg} />

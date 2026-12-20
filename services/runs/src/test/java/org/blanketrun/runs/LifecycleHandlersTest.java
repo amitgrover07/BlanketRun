@@ -55,4 +55,20 @@ class LifecycleHandlersTest {
     assertEquals(403, new PickupLambda(new PickupService(db.client(), table))
         .handleRequest(req("VOLUNTEER", runId), null).getStatusCode());   // LEAD-only until code verification
   }
+
+  @Test void returnToPointByLeadRestoresBundle_andRejectsVolunteerOrClaimed() {
+    String runId = claim();
+    var retLambda = new ReturnLambda(new ReturnService(db.client(), table));
+    assertEquals(403, retLambda.handleRequest(req("VOLUNTEER", runId), null).getStatusCode());
+    assertEquals(409, retLambda.handleRequest(req("LEAD", runId), null).getStatusCode());   // not picked up yet
+
+    new PickupLambda(new PickupService(db.client(), table)).handleRequest(req("LEAD", runId), null);
+    var res = retLambda.handleRequest(req("LEAD", runId), null);
+    assertEquals(200, res.getStatusCode());
+    assertTrue(res.getBody().contains("RETURNED"));
+    assertEquals("AVAILABLE", db.client().getItem(GetItemRequest.builder().tableName(table)
+        .key(RunsKeys.alloc("b1")).consistentRead(true).build()).item().get("status").s());
+    assertEquals("0", db.client().getItem(GetItemRequest.builder().tableName(table)
+        .key(RunsKeys.vol("u1")).consistentRead(true).build()).item().get("activeClaims").n());
+  }
 }

@@ -35,7 +35,7 @@ export interface Run {
 /** Coloured pill for a run state (green = terminal-good, amber = in-flight, grey = ended). */
 export function StatePill({ s }: { s?: string }) {
   const good = s === 'DELIVERED';
-  const ended = s === 'EXPIRED' || s === 'RELEASED' || s === 'AVAILABLE';
+  const ended = s === 'EXPIRED' || s === 'RELEASED' || s === 'RETURNED' || s === 'AVAILABLE';
   const cls = good ? 'pill ok' : ended ? 'pill' : 'pill warn';
   return <span className={cls}>{s ?? '-'}</span>;
 }

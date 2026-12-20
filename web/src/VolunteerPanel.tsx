@@ -262,7 +262,7 @@ export default function VolunteerPanel({ user, onChange }: { user: UserInfo; onC
             Shelter need changed mid-route (<b>{selRun.needStatus}</b>).{' '}
             {canRelease
               ? 'Click Release below so this bundle becomes available for another shelter.'
-              : 'Click Redirect below to deliver this bundle to another open shelter need.'}
+              : `Click Redirect below to deliver to another open shelter, or bring it back to ${selRun.pointId ?? 'the collection point'} (${selRun.bundleCode ?? shortId(selRun.bundleId)}) so the Lead can click Confirm return to point.`}
           </div>
         )}
         <div className="row-actions" style={{ marginTop: 12 }}>
@@ -307,7 +307,7 @@ export default function VolunteerPanel({ user, onChange }: { user: UserInfo; onC
             {eligibleRedirectTargets.length === 0 && (
               <div className="msg err" style={{ marginTop: 8 }}>
                 No eligible open <b>{selRun?.needItemType ?? selRun?.itemTypes ?? 'matching'}</b> need with at least{' '}
-                <b>{selRun?.qty ?? 1}</b> unclaimed units right now. Ask another shelter to post a matching open need, then click <b>Refresh open needs</b>.
+                <b>{selRun?.qty ?? 1}</b> unclaimed units right now. Have another shelter post a matching need and click <b>Refresh open needs</b>, or return the bundle to <b>{selRun?.pointId ?? 'the collection point'}</b> ({selRun?.bundleCode ?? shortId(selRun?.bundleId)}) and ask the Lead to click <b>Confirm return to point</b>.
               </div>
             )}
           </form>

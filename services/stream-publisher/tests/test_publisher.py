@@ -67,3 +67,12 @@ def test_occurred_at_falls_back_to_created_at():
            "createdAt": {"S": "2027-02-02T00:00:00Z"}}
     record_handler(rec(img), sink, source="s", bus="b")
     assert json.loads(sink[0]["Detail"])["occurredAt"] == "2027-02-02T00:00:00Z"
+
+
+def test_forwards_run_returned():
+    sink = []
+    img = {"lastEvent": {"S": "RunReturned"},
+           "lastEventData": {"S": json.dumps({"runId": "r1"})},
+           "orgId": {"S": "org1"}, "createdAt": {"S": "2027-02-02T00:00:00Z"}}
+    record_handler(rec(img), sink, source="s", bus="b")
+    assert len(sink) == 1 and sink[0]["DetailType"] == "RunReturned"

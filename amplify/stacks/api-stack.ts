@@ -124,6 +124,7 @@ export function buildApi(stack: Stack, deps: {
   const delivery = javaFn('DeliveryFn', RUNS, 'org.blanketrun.runs.DeliveryLambda::handleRequest', deps.runsTable, runsEnv);
   const redirect = javaFn('RedirectFn', RUNS, 'org.blanketrun.runs.RedirectLambda::handleRequest', deps.runsTable, runsEnv);
   const release = javaFn('ReleaseFn', RUNS, 'org.blanketrun.runs.ReleaseLambda::handleRequest', deps.runsTable, runsEnv);
+  const ret = javaFn('ReturnFn', RUNS, 'org.blanketrun.runs.ReturnLambda::handleRequest', deps.runsTable, runsEnv);
   const runGet = javaFn('RunGetFn', RUNS, 'org.blanketrun.runs.RunGetLambda::handleRequest', deps.runsTable, runsEnv, true);
   const runsMine = javaFn('RunsMineFn', RUNS, 'org.blanketrun.runs.RunsMineLambda::handleRequest', deps.runsTable, runsEnv, true);
   const runsActive = javaFn('RunsActiveFn', RUNS, 'org.blanketrun.runs.RunsActiveLambda::handleRequest', deps.runsTable, runsEnv, true);
@@ -219,6 +220,7 @@ export function buildApi(stack: Stack, deps: {
   runId.addResource('delivery').addMethod('POST', integ(delivery), opts);     // VOLUNTEER
   runId.addResource('redirect').addMethod('POST', integ(redirect), opts);     // VOLUNTEER (mid-route need change)
   runId.addResource('release').addMethod('POST', integ(release), opts);       // VOLUNTEER
+  runId.addResource('return').addMethod('POST', integ(ret), opts);            // LEAD (bundle physically returned to point)
 
   // Demand + supply intake.
   const needsRes = api.root.addResource('needs');

@@ -44,6 +44,7 @@ class MidRouteStockConsistencyTest {
   ExpireService expireSvc;
   RedirectService redirectSvc;
   DeliveryService deliverySvc;
+  ReturnService returnSvc;
   ReconciliationService reconSvc;
   BundleBoardQueryService boardSvc;
   RunsMineQueryService mineSvc;
@@ -63,6 +64,7 @@ class MidRouteStockConsistencyTest {
     expireSvc = new ExpireService(db.client(), runsT);
     redirectSvc = new RedirectService(db.client(), runsT);
     deliverySvc = new DeliveryService(db.client(), runsT);
+    returnSvc = new ReturnService(db.client(), runsT);
     reconSvc = new ReconciliationService(db.client(), runsT, expireSvc);
     boardSvc = new BundleBoardQueryService(db.client(), runsT);
     mineSvc = new RunsMineQueryService(db.client(), runsT);
@@ -269,5 +271,42 @@ class MidRouteStockConsistencyTest {
     deliverySvc.deliver("u1", run.runId());
     assertEquals("DELIVERED", db.client().getItem(GetItemRequest.builder().tableName(runsT)
         .key(RunsKeys.run(run.runId())).consistentRead(true).build()).item().get("state").s());
+  }
+
+  @Test void returnPickedUpBundleAfterCancelOrWalkIn_restoresBoardAndAllowsReclaim() {
+    var b1 = invSvc.createBundle(new CreateBundleCommand("p1", "CP", "org1",
+        List.of(new BundleLine("BLANKET", "ADULT", 10)))).get(0);
+    proj.apply(b1);
+
+    var n1 = needsSvc.postNeeds(new PostNeedsCommand("sh1", "org1", "del",
+        List.of(new NeedLine("BLANKET", "ADULT", 10, "48H")))).get(0);
+    proj.apply(n1);
+
+    // Volunteer u1 claims & picks up b1, then sh1 cancels (no other open blanket need yet)
+    var r1 = claimSvc.claim(new ClaimCommand(b1.bundleId(), n1.needId(), "u1", "org1", 0));
+    pickupSvc.pickup("lead1", "org1", true, r1.runId());
+    needsSvc.cancelNeed("sh1", n1.needId(), 1).forEach(proj::apply);
+
+    // Lead confirms physical return of b1 back to collection point
+    returnSvc.returnToPoint("org1", r1.runId());
+    assertEquals("RETURNED", db.client().getItem(GetItemRequest.builder().tableName(runsT)
+        .key(RunsKeys.run(r1.runId())).consistentRead(true).build()).item().get("state").s());
+    assertEquals("0", db.client().getItem(GetItemRequest.builder().tableName(runsT)
+        .key(RunsKeys.vol("u1")).consistentRead(true).build()).item().get("activeClaims").n());
+    assertTrue(boardSvc.listAvailable("org1").stream().anyMatch(b -> b1.bundleId().equals(b.get("bundleId"))),
+        "returned bundle must reappear on available board");
+    assertTrue(activeSvc.listActive("org1").isEmpty(), "returned run drops off active queue");
+    assertTrue(reconSvc.reconcile(Instant.now()).integrityViolations().isEmpty());
+
+    // Later, sh2 posts an open BLANKET need and volunteer u2 claims the returned bundle & delivers it
+    var n2 = needsSvc.postNeeds(new PostNeedsCommand("sh2", "org1", "del",
+        List.of(new NeedLine("BLANKET", "ADULT", 10, "48H")))).get(0);
+    proj.apply(n2);
+    var r2 = claimSvc.claim(new ClaimCommand(b1.bundleId(), n2.needId(), "u2", "org1", 0));
+    pickupSvc.pickup("lead1", "org1", true, r2.runId());
+    deliverySvc.deliver("u2", r2.runId());
+    assertEquals("DELIVERED", db.client().getItem(GetItemRequest.builder().tableName(runsT)
+        .key(RunsKeys.run(r2.runId())).consistentRead(true).build()).item().get("state").s());
+    assertTrue(reconSvc.reconcile(Instant.now()).integrityViolations().isEmpty());
   }
 }
