@@ -18,6 +18,16 @@ export AWS_REGION="${AWS_REGION:-ap-south-1}"
 export ALARM_EMAIL="${ALARM_EMAIL:-grover.amit443@gmail.com}"
 export MODEL_ID="${MODEL_ID:-in.anthropic.claude-haiku-4-5-20251001-v1:0}"
 
+# Production email for NON-ADMIN invitations via Amazon SES (optional). Set SES_FROM_EMAIL to a verified
+# sender to route the main pool's mail through SES instead of Cognito's built-in low-volume email, e.g.:
+#   SES_FROM_EMAIL=noreply@yourdomain.com curl -fsSL .../cloudshell-deploy.sh | bash
+# Leave it empty to keep Cognito default email. SES_REGION defaults to AWS_REGION; the sender identity
+# must be verified in SES (this script requests verification), and in SES sandbox only verified
+# recipients receive mail. Admin invites are never emailed, so this does not affect them.
+export SES_FROM_EMAIL="${SES_FROM_EMAIL:-}"
+export SES_FROM_NAME="${SES_FROM_NAME:-Blanket Run}"
+export SES_REGION="${SES_REGION:-$AWS_REGION}"
+
 # ---- build root on the big ephemeral overlay, never $HOME ----
 BUILD_ROOT="${BUILD_ROOT:-/tmp/blanketrun}"
 REPO="$BUILD_ROOT/repo"
@@ -92,6 +102,19 @@ CDK_VERSION="2.1151.0"
 echo "bootstrapping CDK $CDK_VERSION: aws://$ACCOUNT_ID/$AWS_REGION"
 npx --yes "aws-cdk@$CDK_VERSION" bootstrap "aws://$ACCOUNT_ID/$AWS_REGION"
 
+# ---- SES sender verification (only when SES email is enabled) ----
+# verify-email-identity is idempotent: it (re)sends the confirmation link if the address is still
+# unverified and is a no-op once verified. Must happen before/independent of the pool pointing at it.
+if [ -n "$SES_FROM_EMAIL" ]; then
+  echo "SES: requesting verification for sender <$SES_FROM_EMAIL> in $SES_REGION (idempotent)"
+  aws ses verify-email-identity --email-address "$SES_FROM_EMAIL" --region "$SES_REGION" || \
+    echo "  (verify-email-identity call failed - verify the sender manually in the SES console)"
+  SES_STATUS="$(aws ses get-identity-verification-attributes --identities "$SES_FROM_EMAIL" \
+    --region "$SES_REGION" \
+    --query "VerificationAttributes.\"$SES_FROM_EMAIL\".VerificationStatus" --output text 2>/dev/null || echo Unknown)"
+  echo "  sender verification status: $SES_STATUS  (must be 'Success' before mail flows)"
+fi
+
 # ---- deploy ALL stacks ----
 npx ampx sandbox --once
 
@@ -133,5 +156,10 @@ echo "NEXT (one-time, not blocking):"
 echo "  1. Confirm the SNS subscription email sent to $ALARM_EMAIL"
 echo "  2. Bedrock console ($AWS_REGION) -> Model access -> enable Anthropic Claude Haiku"
 echo "  3. Seed demo data + users:  bash scripts/seed-demo.sh"
+if [ -n "$SES_FROM_EMAIL" ]; then
+echo "  4. SES: click the verification link emailed to $SES_FROM_EMAIL (status must be 'Success')."
+echo "     While SES is in SANDBOX it only delivers to verified addresses - verify each test"
+echo "     recipient too, or request production access: SES console ($SES_REGION) -> Account dashboard."
+fi
 echo "Repo + build live at: $REPO"
 echo "Tear down later with:  (cd $REPO && npx ampx sandbox delete)"

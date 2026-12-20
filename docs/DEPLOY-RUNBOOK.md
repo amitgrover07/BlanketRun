@@ -25,6 +25,24 @@ Ordered checklist to take the repo from `main` to a running AWS deployment. Assu
 - [ ] Confirm the web client is write-scoped (cannot set `custom:orgId`/`status`) — already in `api-stack.ts`.
 - [ ] Create the first ADMIN user; set `custom:orgId = org_pilot` via `AdminUpdateUserAttributes`.
 
+### 3a. Production email via SES (non-admin invitations)
+By default the main pool uses Cognito's built-in email (low volume, weak deliverability). To send
+non-admin invitation emails through **Amazon SES**, set `SES_FROM_EMAIL` to a verified sender when you
+run the deploy one-liner:
+
+```bash
+SES_FROM_EMAIL=noreply@yourdomain.com curl -fsSL https://raw.githubusercontent.com/amitgrover07/BlanketRun/main/scripts/cloudshell-deploy.sh | bash
+```
+
+- The deploy script calls `ses verify-email-identity` (idempotent); **click the verification link**
+  SES emails to that address — status must read `Success` before mail flows.
+- Optional: `SES_FROM_NAME` (default `Blanket Run`), `SES_REGION` (default = `AWS_REGION`). The sender
+  identity must live in `SES_REGION`, and Cognito must support SES in that region.
+- [ ] **SES sandbox:** a new SES account only delivers to **verified** recipients. For the pilot, verify
+  each test recipient too; for GA, request **production access** (SES console → Account dashboard).
+- Admin invitations are **never** emailed (MFA-enrollment bypass) — SES does not affect them; the admin
+  temp password is handed over out of band.
+
 ## 4. Backend build + deploy (impl-guide §7–§13)
 - [ ] `cd services && ./mvnw -q -B package` (builds the Java JAR incl. all handlers + runs tests).
 - [ ] Package the Python Lambdas: for `ai-intake matching forecast notification stream-publisher`, `pip install -r` (none currently) + zip.

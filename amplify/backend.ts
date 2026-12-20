@@ -1,4 +1,5 @@
 import { defineBackend } from '@aws-amplify/backend';
+import { ArnFormat, Stack } from 'aws-cdk-lib';
 import { auth } from './auth/resource';
 import { buildRunsTable, buildIdempotencyTable } from './stacks/runs-service';
 import { buildNeedsTable } from './stacks/needs-service';
@@ -29,6 +30,29 @@ backend.auth.resources.cfnResources.cfnUserPoolClient.writeAttributes = ['email'
 // temporary password is usable). Admin invites are shorter (1 day) and never emailed - see admin-auth.ts.
 backend.auth.resources.cfnResources.cfnUserPool.addPropertyOverride(
   'Policies.PasswordPolicy.TemporaryPasswordValidityDays', 7);
+
+// --- Production email via Amazon SES (opt-in). When SES_FROM_EMAIL is set at deploy time, the MAIN
+// pool sends its invitation/verification mail through SES (DEVELOPER mode) from that verified sender
+// instead of Cognito's low-volume built-in email. The sender identity must be verified in SES first
+// (the deploy script requests verification; you click the link), and in sandbox mode SES only delivers
+// to verified recipients. The admin pool is intentionally left on Cognito default - admin invites are
+// never emailed anyway. If SES_FROM_EMAIL is unset, nothing changes (Cognito default email). ---
+const sesFromEmail = process.env.SES_FROM_EMAIL?.trim();
+if (sesFromEmail) {
+  const mainStack = Stack.of(userPool);
+  const sesRegion = process.env.SES_REGION?.trim() || mainStack.region;
+  const fromName = process.env.SES_FROM_NAME?.trim() || 'Blanket Run';
+  // SES identity ARN for a single verified EMAIL address (not a domain): arn:aws:ses:<region>:<acct>:identity/<email>
+  const sourceArn = mainStack.formatArn({
+    service: 'ses', resource: 'identity', resourceName: sesFromEmail,
+    region: sesRegion, arnFormat: ArnFormat.SLASH_RESOURCE_NAME,
+  });
+  backend.auth.resources.cfnResources.cfnUserPool.emailConfiguration = {
+    emailSendingAccount: 'DEVELOPER',
+    from: `${fromName} <${sesFromEmail}>`,
+    sourceArn,
+  };
+}
 
 // --- Admin identity: a SEPARATE user pool with MFA REQUIRED. Administrators never live in the main
 // pool, so every admin session is provably MFA-authenticated (Cognito forces TOTP at sign-in). This
