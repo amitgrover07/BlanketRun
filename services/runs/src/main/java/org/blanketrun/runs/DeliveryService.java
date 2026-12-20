@@ -20,8 +20,16 @@ public class DeliveryService {
     if (run == null || run.isEmpty()) throw new ApiError(404, "RUN_NOT_FOUND", "Run not found");
     if (!run.get("volunteerId").s().equals(actorId)) throw new ApiError(403, "FORBIDDEN", "Not your run");
     String bundleId = run.get("bundleId").s();
+    String needId = run.get("needId").s();
     String volId = run.get("volunteerId").s();
-    String data = EventJson.data(Map.of("runId", runId, "bundleId", bundleId, "needId", run.get("needId").s()));
+    var pledge = ddb.getItem(GetItemRequest.builder().tableName(table)
+        .key(RunsKeys.pledge(needId)).consistentRead(true).build()).item();
+    if (pledge != null && !pledge.isEmpty() && pledge.get("status") != null
+        && "CANCELLED".equals(pledge.get("status").s())) {
+      throw new ApiError(409, "NEED_CANCELLED",
+          "Target need was cancelled mid-route; redirect this run to an open shelter need instead");
+    }
+    String data = EventJson.data(Map.of("runId", runId, "bundleId", bundleId, "needId", needId));
 
     var tx = TransactWriteItemsRequest.builder().transactItems(
       TransactWriteItem.builder().update(Update.builder().tableName(table)

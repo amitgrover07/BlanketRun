@@ -79,16 +79,19 @@ export default function VolunteerPanel({ user, onChange }: { user: UserInfo; onC
   const selBundle = board.find((b) => b.bundleId === bundleId);
   const selRun = runs.find((r) => r.runId === runId);
   const ready = !!bundleId && !!needId;
-  // Delivery is only valid AFTER the lead confirms pickup: backend allows PICKED_UP or REDIRECTED
-  // only (DeliveryService). Release is only valid while CLAIMED (before physical handover).
+  // Delivery is only valid AFTER the lead confirms pickup AND when the need wasn't cancelled:
+  // backend blocks CLAIMED (NOT_DELIVERABLE) and CANCELLED needs (NEED_CANCELLED).
+  // Release is only valid while CLAIMED (before physical handover).
   // Redirect is valid while PICKED_UP or REDIRECTED (in case a second need changes mid-route).
-  const canDeliver = selRun && ['PICKED_UP', 'REDIRECTED'].includes(selRun.state ?? '');
+  const canDeliver = selRun && ['PICKED_UP', 'REDIRECTED'].includes(selRun.state ?? '') && selRun.needStatus !== 'CANCELLED';
   const canRelease = selRun?.state === 'CLAIMED';
   const canRedirect = selRun && ['PICKED_UP', 'REDIRECTED'].includes(selRun.state ?? '');
   const awaitingPickup = selRun?.state === 'CLAIMED';  // claimed but lead hasn't confirmed pickup yet
   const inFlight = selRun && ['CLAIMED', 'PICKED_UP', 'REDIRECTED'].includes(selRun.state ?? '');
   const needChangedMidRoute = Boolean(inFlight && (selRun.needStatus === 'CANCELLED' || selRun.needStatus === 'FULFILLED'));
   const redirectTargets = needs.filter((n) => n.needId !== selRun?.needId);
+  const eligibleRedirectTargets = redirectTargets.filter((n) =>
+    unclaimedOf(n) >= (selRun?.qty ?? 1) && bundleMatchesItem(selRun?.itemTypes, n.itemType) !== 'MISMATCH');
   const selNeedUnclaimed = selNeed ? unclaimedOf(selNeed) : 0;
   const needAlreadyClaimed = Boolean(selNeed && selNeedUnclaimed <= 0);
   const isItemMismatch = Boolean(selNeed && selBundle && bundleMatchesItem(selBundle.itemTypes, selNeed.itemType) === 'MISMATCH');
@@ -297,8 +300,16 @@ export default function VolunteerPanel({ user, onChange }: { user: UserInfo; onC
                 );
               })}
             </select>
-            <button className="row" disabled={busy || !redirectNeedId}>{busy ? 'Redirecting...' : 'Confirm redirect'}</button>
-            {redirectTargets.length === 0 && <div className="hint">No other open need to redirect to right now.</div>}
+            <div className="row-actions" style={{ marginTop: 8 }}>
+              <button className="row" disabled={busy || !redirectNeedId}>{busy ? 'Redirecting...' : 'Confirm redirect'}</button>
+              <button type="button" className="ghost sm" disabled={busy} onClick={refresh}>Refresh open needs</button>
+            </div>
+            {eligibleRedirectTargets.length === 0 && (
+              <div className="msg err" style={{ marginTop: 8 }}>
+                No eligible open <b>{selRun?.needItemType ?? selRun?.itemTypes ?? 'matching'}</b> need with at least{' '}
+                <b>{selRun?.qty ?? 1}</b> unclaimed units right now. Ask another shelter to post a matching open need, then click <b>Refresh open needs</b>.
+              </div>
+            )}
           </form>
         )}
         <Msg m={runMsg} />

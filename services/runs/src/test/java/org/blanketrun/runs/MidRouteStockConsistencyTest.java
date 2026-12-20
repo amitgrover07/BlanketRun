@@ -244,4 +244,30 @@ class MidRouteStockConsistencyTest {
     assertEquals(0, r2.get("pledged"));
     assertEquals(10, r2.get("unclaimed"));
   }
+
+  @Test void deliverToCancelledNeedIsBlocked409_untilRedirected() {
+    var jacketBundle = invSvc.createBundle(new CreateBundleCommand("p1", "CP", "org1",
+        List.of(new BundleLine("JACKET", "ADULT", 10)))).get(0);
+    proj.apply(jacketBundle);
+
+    var n1 = needsSvc.postNeeds(new PostNeedsCommand("sh1", "org1", "del",
+        List.of(new NeedLine("JACKET", "ADULT", 10, "48H")))).get(0);
+    var n2 = needsSvc.postNeeds(new PostNeedsCommand("sh2", "org1", "del",
+        List.of(new NeedLine("JACKET", "ADULT", 10, "48H")))).get(0);
+    proj.apply(n1);
+    proj.apply(n2);
+
+    var run = claimSvc.claim(new ClaimCommand(jacketBundle.bundleId(), n1.needId(), "u1", "org1", 0));
+    pickupSvc.pickup("lead1", "org1", true, run.runId());
+    needsSvc.cancelNeed("sh1", n1.needId(), 1).forEach(proj::apply);
+
+    var err = assertThrows(ApiError.class, () -> deliverySvc.deliver("u1", run.runId()));
+    assertEquals(409, err.status);
+    assertEquals("NEED_CANCELLED", err.code);
+
+    redirectSvc.redirect("u1", "org1", run.runId(), n2.needId(), 0);
+    deliverySvc.deliver("u1", run.runId());
+    assertEquals("DELIVERED", db.client().getItem(GetItemRequest.builder().tableName(runsT)
+        .key(RunsKeys.run(run.runId())).consistentRead(true).build()).item().get("state").s());
+  }
 }
