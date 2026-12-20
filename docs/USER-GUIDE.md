@@ -66,10 +66,16 @@ their role panel below.
    (TONIGHT / 48H / WEEK).
 3. Click **Post need**. A green confirmation shows the new need id.
 
-**Your needs** (right card)
+**Your needs** (table)
 
 A live table of this shelter's needs, **sorted by urgency then oldest-first**, with a colour
-**urgency badge** and a **status** pill. Click **Refresh** to pull the latest.
+**urgency badge** and a **status** pill. Each open need has inline **Actions**:
+
+- **Receive** - type the quantity that arrived and click Receive. "Recv" and the dashboard
+  "Units received" go up. Do this each time a delivery lands.
+- **Cancel** - removes the need from every board (yours and the org-wide board).
+
+Click **Refresh** to pull the latest.
 
 ---
 
@@ -118,12 +124,12 @@ On success you get a **run id** and a **lease** (your time-boxed reservation). B
 are single-winner, if two volunteers race for the same need, only one wins; the other sees a
 rejection and can pick again.
 
-**My run** (bottom card)
+**My runs** (bottom card)
 
-The run id auto-fills after a claim. Use it to:
+A table of your own claims, newest first, each with a coloured **state** pill - no run id to
+copy. Click a run to select it, then:
 
-- **Track** - fetch the current run state.
-- **Mark delivered** - complete the delivery.
+- **Mark delivered** - complete the delivery (enabled for CLAIMED / PICKED_UP / REDIRECTED).
 - **Release** - give up the claim so someone else can take it.
 
 (The lead confirms **pickup** between claim and delivery - see section 4.)
@@ -139,8 +145,9 @@ The run id auto-fills after a claim. Use it to:
 3. **Volunteer** signs in, clicks the need (Step 1), clicks the new bundle (Step 2), clicks
    **Claim** (Step 3). Copies nothing. Gets a run id.
 4. **Lead** confirms pickup with that run id.
-5. **Volunteer** clicks **Mark delivered**.
-6. **Shelter** refreshes and sees "Units received" increase.
+5. **Volunteer** selects the run under **My runs** and clicks **Mark delivered**.
+6. **Shelter** enters the delivered quantity on that need and clicks **Receive**; "Recv" and
+   the "Units received" tile go up, closing the loop.
 
 ---
 

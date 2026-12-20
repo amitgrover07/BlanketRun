@@ -124,6 +124,7 @@ export function buildApi(stack: Stack, deps: {
   const redirect = javaFn('RedirectFn', RUNS, 'org.blanketrun.runs.RedirectLambda::handleRequest', deps.runsTable, runsEnv);
   const release = javaFn('ReleaseFn', RUNS, 'org.blanketrun.runs.ReleaseLambda::handleRequest', deps.runsTable, runsEnv);
   const runGet = javaFn('RunGetFn', RUNS, 'org.blanketrun.runs.RunGetLambda::handleRequest', deps.runsTable, runsEnv, true);
+  const runsMine = javaFn('RunsMineFn', RUNS, 'org.blanketrun.runs.RunsMineLambda::handleRequest', deps.runsTable, runsEnv, true);
   const bundleBoard = javaFn('BundleBoardFn', RUNS, 'org.blanketrun.runs.BundleBoardLambda::handleRequest', deps.runsTable, runsEnv, true);
   // Scheduled backstop: expires overdue leases a missed EventBridge schedule left behind, and logs
   // pledge-accounting integrity violations + per-run expiry failures (arch §7 self-healing, G1).
@@ -138,6 +139,8 @@ export function buildApi(stack: Stack, deps: {
   const needs = javaFn('NeedsFn', NEEDS_JAR, 'org.blanketrun.needs.NeedsLambda::handleRequest', deps.needsTable, needsEnv);
   const needsGet = javaFn('NeedsGetFn', NEEDS_JAR, 'org.blanketrun.needs.NeedsGetLambda::handleRequest', deps.needsTable, needsEnv, true);
   const needsOpen = javaFn('NeedsOpenFn', NEEDS_JAR, 'org.blanketrun.needs.NeedsOpenLambda::handleRequest', deps.needsTable, needsEnv, true);
+  const needsReceipt = javaFn('NeedsReceiptFn', NEEDS_JAR, 'org.blanketrun.needs.NeedsReceiptLambda::handleRequest', deps.needsTable, needsEnv);
+  const needsPatch = javaFn('NeedsPatchFn', NEEDS_JAR, 'org.blanketrun.needs.NeedsPatchLambda::handleRequest', deps.needsTable, needsEnv);
   const inventory = javaFn('InventoryFn', 'services/inventory/target/inventory-1.0.0.jar',
     'org.blanketrun.inventory.InventoryLambda::handleRequest', deps.inventoryTable, { INVENTORY_TABLE: deps.inventoryTable.tableName });
 
@@ -160,6 +163,7 @@ export function buildApi(stack: Stack, deps: {
   // Run lifecycle (arch §7 state machine). Claim is the single-winner atomic bundle claim.
   const runs = api.root.addResource('runs');
   runs.addResource('claims').addMethod('POST', integ(claim), opts);           // VOLUNTEER
+  runs.addResource('mine').addMethod('GET', integ(runsMine), opts);           // VOLUNTEER/LEAD (own runs)
   const runId = runs.addResource('{runId}');
   runId.addMethod('GET', integ(runGet), opts);                                // VOLUNTEER/LEAD (track)
   runId.addResource('pickup').addMethod('POST', integ(pickup), opts);         // LEAD
@@ -172,6 +176,9 @@ export function buildApi(stack: Stack, deps: {
   needsRes.addMethod('POST', integ(needs), opts);                             // SHELTER
   needsRes.addMethod('GET', integ(needsGet), opts);                           // SHELTER/LEAD (?shelterId)
   needsRes.addResource('open').addMethod('GET', integ(needsOpen), opts);      // VOLUNTEER/LEAD (org-wide board)
+  const needId2 = needsRes.addResource('{needId}');
+  needId2.addMethod('PATCH', integ(needsPatch), opts);                        // SHELTER (cancel own need)
+  needId2.addResource('receipts').addMethod('POST', integ(needsReceipt), opts); // SHELTER (confirm received)
   const bundlesRes = api.root.addResource('bundles');
   bundlesRes.addMethod('POST', integ(inventory), opts);                       // LEAD (register supply)
   bundlesRes.addMethod('GET', integ(bundleBoard), opts);                      // VOLUNTEER (available board)

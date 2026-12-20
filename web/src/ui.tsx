@@ -8,7 +8,21 @@ export const URGENCIES = ['TONIGHT', '48H', 'WEEK'];
 export interface Need {
   needId: string; itemType: string; size?: string; urgency: string;
   status?: string; shelterId?: string; requested?: number; received?: number;
-  createdAt?: string; updatedAt?: string;
+  version?: number; createdAt?: string; updatedAt?: string;
+}
+
+/** A run from GET /runs/mine or GET /runs/{id}. */
+export interface Run {
+  runId: string; state?: string; bundleId?: string; needId?: string;
+  qty?: number; leaseExpiresAt?: string; createdAt?: string; version?: number;
+}
+
+/** Coloured pill for a run state (green = terminal-good, amber = in-flight, grey = ended). */
+export function StatePill({ s }: { s?: string }) {
+  const good = s === 'DELIVERED';
+  const ended = s === 'EXPIRED' || s === 'RELEASED' || s === 'AVAILABLE';
+  const cls = good ? 'pill ok' : ended ? 'pill' : 'pill warn';
+  return <span className={cls}>{s ?? '-'}</span>;
 }
 
 /** 1 = most urgent. Used for client-side sort of the shelter's own board. */

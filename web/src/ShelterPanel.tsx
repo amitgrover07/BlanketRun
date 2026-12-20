@@ -9,6 +9,7 @@ export default function ShelterPanel({ user, onChange }: { user: UserInfo; onCha
   const [requested, setRequested] = useState(10);
   const [urgency, setUrgency] = useState('TONIGHT');
   const [needs, setNeeds] = useState<Need[]>([]);
+  const [recv, setRecv] = useState<Record<string, string>>({}); // per-row receive qty
   const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -38,6 +39,31 @@ export default function ShelterPanel({ user, onChange }: { user: UserInfo; onCha
     finally { setBusy(false); }
   }
 
+  async function receive(n: Need) {
+    const qty = Number(recv[n.needId]);
+    if (!qty || qty < 1) { setMsg({ kind: 'err', text: 'Enter a quantity to receive.' }); return; }
+    setBusy(true); setMsg(null);
+    try {
+      await apiFetch(`/needs/${encodeURIComponent(n.needId)}/receipts`, { method: 'POST', body: { qty } });
+      setMsg({ kind: 'ok', text: `Recorded ${qty} received for ${n.itemType}.` });
+      setRecv((r) => ({ ...r, [n.needId]: '' }));
+      await refresh(); onChange?.();
+    } catch (e) { setMsg({ kind: 'err', text: errText(e) }); }
+    finally { setBusy(false); }
+  }
+
+  async function cancel(n: Need) {
+    setBusy(true); setMsg(null);
+    try {
+      await apiFetch(`/needs/${encodeURIComponent(n.needId)}`, {
+        method: 'PATCH', body: { action: 'cancel', version: n.version ?? 1 },
+      });
+      setMsg({ kind: 'ok', text: `Cancelled ${n.itemType} need.` });
+      await refresh(); onChange?.();
+    } catch (e) { setMsg({ kind: 'err', text: errText(e) }); }
+    finally { setBusy(false); }
+  }
+
   if (!shelterId) {
     return <Card title="Shelter" sub="Your account has no shelter binding (custom:shelterId).">
       <div className="msg err">Ask an admin to assign you to a shelter.</div>
@@ -45,40 +71,66 @@ export default function ShelterPanel({ user, onChange }: { user: UserInfo; onCha
   }
 
   return (
-    <div className="grid two">
-      <Card title="Post a need" sub={`Shelter ${shelterId} · org ${user.orgId}`}>
-        <form onSubmit={post}>
-          <label>Item type</label>
-          <select value={itemType} onChange={(e) => setItemType(e.target.value)}>
-            {ITEM_TYPES.map((t) => <option key={t}>{t}</option>)}
-          </select>
-          <label>Size</label>
-          <input value={size} onChange={(e) => setSize(e.target.value)} placeholder="ADULT / CHILD / M / L" />
-          <label>Quantity requested</label>
-          <input type="number" min={1} max={1000} value={requested}
-            onChange={(e) => setRequested(Number(e.target.value))} />
-          <label>Urgency</label>
-          <select value={urgency} onChange={(e) => setUrgency(e.target.value)}>
-            {URGENCIES.map((u) => <option key={u}>{u}</option>)}
-          </select>
-          <button className="row" disabled={busy}>{busy ? 'Posting…' : 'Post need'}</button>
-        </form>
-        <Msg m={msg} />
-      </Card>
+    <div className="grid">
+      <div className="grid two">
+        <Card title="Post a need" sub={`Shelter ${shelterId} · org ${user.orgId}`}>
+          <form onSubmit={post}>
+            <label>Item type</label>
+            <select value={itemType} onChange={(e) => setItemType(e.target.value)}>
+              {ITEM_TYPES.map((t) => <option key={t}>{t}</option>)}
+            </select>
+            <label>Size</label>
+            <input value={size} onChange={(e) => setSize(e.target.value)} placeholder="ADULT / CHILD / M / L" />
+            <label>Quantity requested</label>
+            <input type="number" min={1} max={1000} value={requested}
+              onChange={(e) => setRequested(Number(e.target.value))} />
+            <label>Urgency</label>
+            <select value={urgency} onChange={(e) => setUrgency(e.target.value)}>
+              {URGENCIES.map((u) => <option key={u}>{u}</option>)}
+            </select>
+            <button className="row" disabled={busy}>{busy ? 'Posting...' : 'Post need'}</button>
+          </form>
+          <Msg m={msg} />
+        </Card>
 
-      <Card title="Your needs" sub="Live from the shelter read model">
-        <button className="ghost" onClick={refresh}>Refresh</button>
+        <Card title="Tips" sub="How your needs flow">
+          <ul className="sub" style={{ margin: 0, paddingLeft: 18, lineHeight: 1.8 }}>
+            <li>Post a need - it shows below and on the org board.</li>
+            <li>When items arrive, enter the count and click <b>Receive</b>; "Recv" and the dashboard update.</li>
+            <li>No longer needed? <b>Cancel</b> removes it from every board.</li>
+            <li>Urgency <b>TONIGHT</b> is shown in red and sorts to the top.</li>
+          </ul>
+        </Card>
+      </div>
+
+      <Card title="Your needs" sub="Live from the shelter read model - receive or cancel inline">
+        <button className="ghost sm" onClick={refresh}>Refresh</button>
         <table style={{ marginTop: 12 }}>
-          <thead><tr><th>Item</th><th>Size</th><th>Req</th><th>Recv</th><th>Urgency</th><th>Status</th></tr></thead>
+          <thead><tr><th>Item</th><th>Size</th><th>Req</th><th>Recv</th><th>Urgency</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody>
-            {needs.length === 0 && <tr><td colSpan={6} className="sub">No needs yet.</td></tr>}
-            {needs.map((n) => (
-              <tr key={n.needId}>
-                <td>{n.itemType}</td><td>{n.size ?? '-'}</td>
-                <td>{n.requested ?? '-'}</td><td>{n.received ?? 0}</td>
-                <td><UrgencyBadge u={n.urgency} /></td><td><span className="pill">{n.status ?? '-'}</span></td>
-              </tr>
-            ))}
+            {needs.length === 0 && <tr><td colSpan={7} className="sub">No needs yet.</td></tr>}
+            {needs.map((n) => {
+              const open = (n.status ?? 'OPEN') === 'OPEN';
+              return (
+                <tr key={n.needId}>
+                  <td>{n.itemType}</td><td>{n.size ?? '-'}</td>
+                  <td>{n.requested ?? '-'}</td><td>{n.received ?? 0}</td>
+                  <td><UrgencyBadge u={n.urgency} /></td>
+                  <td><span className={`pill${open ? '' : ' warn'}`}>{n.status ?? '-'}</span></td>
+                  <td>
+                    {open ? (
+                      <div className="row-actions">
+                        <input type="number" min={1} style={{ width: 70 }} placeholder="qty"
+                          value={recv[n.needId] ?? ''}
+                          onChange={(e) => setRecv((r) => ({ ...r, [n.needId]: e.target.value }))} />
+                        <button className="good sm" disabled={busy} onClick={() => receive(n)}>Receive</button>
+                        <button className="ghost sm" disabled={busy} onClick={() => cancel(n)}>Cancel</button>
+                      </div>
+                    ) : <span className="sub">-</span>}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </Card>

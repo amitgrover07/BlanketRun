@@ -1,70 +1,66 @@
 import { useEffect, useState, useCallback } from 'react';
 import { apiFetch } from './api';
 import { UserInfo } from './session';
-import { Card, Msg, errText, fetchOpenNeeds, listFrom, UrgencyBadge, Need } from './ui';
+import { Card, Msg, errText, fetchOpenNeeds, listFrom, UrgencyBadge, StatePill, Need, Run } from './ui';
 
 interface Bundle { bundleId: string; pointId?: string; qtyTotal?: number; }
-interface ClaimResult { runId: string; state: string; leaseExpiresAt?: string; }
 
 export default function VolunteerPanel({ user, onChange }: { user: UserInfo; onChange?: () => void }) {
   const [board, setBoard] = useState<Bundle[]>([]);
   const [needs, setNeeds] = useState<Need[]>([]);
+  const [runs, setRuns] = useState<Run[]>([]);
   const [bundleId, setBundleId] = useState('');
   const [needId, setNeedId] = useState('');
   const [qtyMin, setQtyMin] = useState(0);
-  const [run, setRun] = useState<ClaimResult | null>(null);
-  const [trackRunId, setTrackRunId] = useState('');
-  const [tracked, setTracked] = useState<Record<string, unknown> | null>(null);
-  const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [runId, setRunId] = useState('');          // currently selected run
+  const [claimMsg, setClaimMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [runMsg, setRunMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
-      const [b, n] = await Promise.all([apiFetch('/bundles'), fetchOpenNeeds()]);
+      const [b, n, r] = await Promise.all([apiFetch('/bundles'), fetchOpenNeeds(), apiFetch('/runs/mine')]);
       setBoard(listFrom<Bundle>(b, 'bundles'));
       setNeeds(n);
-    } catch (e) { setMsg({ kind: 'err', text: errText(e) }); }
+      setRuns(listFrom<Run>(r, 'runs'));
+    } catch (e) { setClaimMsg({ kind: 'err', text: errText(e) }); }
   }, []);
 
   useEffect(() => { refresh(); }, [refresh]);
 
   async function claim(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true); setMsg(null);
+    setBusy(true); setClaimMsg(null);
     try {
-      const res = await apiFetch<ClaimResult>('/runs/claims', {
+      const res = await apiFetch<Run>('/runs/claims', {
         method: 'POST',
         body: { bundleId, needId, qtyMin: Number(qtyMin) },
       });
-      setRun(res); setTrackRunId(res.runId);
-      setMsg({ kind: 'ok', text: `Claimed. Run ${res.runId} (lease until ${res.leaseExpiresAt ?? '-'})` });
+      setRunId(res.runId);
+      setClaimMsg({ kind: 'ok', text: `Claimed. See it under My runs below (lease until ${res.leaseExpiresAt ?? '-'}).` });
       setBundleId(''); setNeedId('');
       await refresh(); onChange?.();
-    } catch (e) { setMsg({ kind: 'err', text: errText(e) }); }
+    } catch (e) { setClaimMsg({ kind: 'err', text: errText(e) }); }
     finally { setBusy(false); }
   }
 
-  async function act(path: string, label: string) {
-    setBusy(true); setMsg(null);
+  async function act(label: string, suffix: string) {
+    if (!runId) return;
+    setBusy(true); setRunMsg(null);
     try {
-      const res = await apiFetch<Record<string, unknown>>(path, { method: 'POST' });
-      setMsg({ kind: 'ok', text: `${label}: ${JSON.stringify(res)}` });
-      onChange?.();
-    } catch (e) { setMsg({ kind: 'err', text: errText(e) }); }
+      const res = await apiFetch<{ state?: string }>(`/runs/${encodeURIComponent(runId)}/${suffix}`, { method: 'POST' });
+      setRunMsg({ kind: 'ok', text: `${label}. Run is now ${res.state ?? 'updated'}.` });
+      await refresh(); onChange?.();
+    } catch (e) { setRunMsg({ kind: 'err', text: errText(e) }); }
     finally { setBusy(false); }
-  }
-
-  async function track() {
-    setMsg(null);
-    try {
-      const res = await apiFetch<Record<string, unknown>>(`/runs/${encodeURIComponent(trackRunId)}`);
-      setTracked(res);
-    } catch (e) { setMsg({ kind: 'err', text: errText(e) }); }
   }
 
   const selNeed = needs.find((n) => n.needId === needId);
   const selBundle = board.find((b) => b.bundleId === bundleId);
+  const selRun = runs.find((r) => r.runId === runId);
   const ready = !!bundleId && !!needId;
+  const canDeliver = selRun && ['CLAIMED', 'PICKED_UP', 'REDIRECTED'].includes(selRun.state ?? '');
+  const canRelease = selRun && ['CLAIMED', 'PICKED_UP'].includes(selRun.state ?? '');
 
   return (
     <div className="grid">
@@ -116,21 +112,35 @@ export default function VolunteerPanel({ user, onChange }: { user: UserInfo; onC
             <button className="row good" disabled={busy || !ready}>{busy ? 'Claiming...' : 'Claim'}</button>
             {!ready && <div className="hint">Select a need and a bundle to enable the claim.</div>}
           </form>
-          <Msg m={msg} />
+          <Msg m={claimMsg} />
         </Card>
       </div>
 
-      <Card title="My run" sub="Track · deliver · release. The run id fills in after you claim.">
-        <div className="row-actions">
-          <input value={trackRunId} onChange={(e) => setTrackRunId(e.target.value)} placeholder="run id" style={{ maxWidth: 280 }} />
-          <button className="ghost" onClick={track} disabled={!trackRunId}>Track</button>
-          <button className="good" disabled={busy || !trackRunId}
-            onClick={() => act(`/runs/${encodeURIComponent(trackRunId)}/delivery`, 'Delivered')}>Mark delivered</button>
-          <button className="ghost" disabled={busy || !trackRunId}
-            onClick={() => act(`/runs/${encodeURIComponent(trackRunId)}/release`, 'Released')}>Release</button>
+      <Card title="My runs" sub="Your claims, newest first. Click one, then deliver or release it.">
+        <button className="ghost sm" onClick={refresh}>Refresh</button>
+        <table style={{ marginTop: 12 }}>
+          <thead><tr><th></th><th>State</th><th>Item / need</th><th>Qty</th><th>Lease until</th></tr></thead>
+          <tbody>
+            {runs.length === 0 && <tr><td colSpan={5} className="sub">No runs yet. Claim a bundle above.</td></tr>}
+            {runs.map((r) => (
+              <tr key={r.runId} className={`pick${r.runId === runId ? ' sel' : ''}`} onClick={() => setRunId(r.runId)}>
+                <td><span className="radio" /></td>
+                <td><StatePill s={r.state} /></td>
+                <td className="mono">{r.needId ?? '-'}</td>
+                <td>{r.qty ?? '-'}</td>
+                <td className="sub">{r.leaseExpiresAt ? new Date(r.leaseExpiresAt).toLocaleString() : '-'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="row-actions" style={{ marginTop: 12 }}>
+          <span className="sub">Selected: {selRun ? <><span className="mono">{selRun.runId}</span> <StatePill s={selRun.state} /></> : 'none - pick a run above'}</span>
         </div>
-        {run && <p className="sub" style={{ marginTop: 10 }}>Last claim: <span className="mono">{run.runId}</span> - {run.state}</p>}
-        {tracked && <pre className="mono" style={{ whiteSpace: 'pre-wrap', marginTop: 10 }}>{JSON.stringify(tracked, null, 2)}</pre>}
+        <div className="row-actions" style={{ marginTop: 8 }}>
+          <button className="good" disabled={busy || !canDeliver} onClick={() => act('Delivered', 'delivery')}>Mark delivered</button>
+          <button className="ghost" disabled={busy || !canRelease} onClick={() => act('Released', 'release')}>Release</button>
+        </div>
+        <Msg m={runMsg} />
       </Card>
     </div>
   );

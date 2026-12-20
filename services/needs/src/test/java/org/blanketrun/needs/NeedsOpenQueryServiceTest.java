@@ -60,6 +60,18 @@ class NeedsOpenQueryServiceTest {
     assertEquals(0, q.listOpen("org1", "del").size());
   }
 
+  @Test void confirmReceiptRaisesReceivedAndStaysOpen() {
+    var posted = svc.postNeeds(new PostNeedsCommand("sh1", "org1", "del",
+        List.of(new NeedLine("BLANKET", "ADULT", 10, "TONIGHT"))));
+    String needId = posted.get(0).needId();
+    svc.confirmReceipt("sh1", needId, 4);
+
+    var open = q.listOpen("org1", "del");
+    assertEquals(1, open.size());
+    assertEquals(4, open.get(0).get("received"));   // received reflected on the board
+    assertEquals("OPEN", open.get(0).get("status")); // still open until cancelled
+  }
+
   @Test void emptyWhenNoOpenNeeds() {
     assertEquals(List.of(), q.listOpen("org1", "del"));
     assertEquals(Map.of().size(), 0); // sanity
