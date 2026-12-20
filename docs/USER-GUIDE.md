@@ -47,9 +47,11 @@ their role panel below.
 > Your account must be **APPROVED** (an admin attribute). If it isn't, a banner warns you and
 > most actions will be rejected.
 
-**First sign-in with a temporary password.** People created in the Admin console get a one-time
-**temporary** password. On first sign-in the app asks you to **set a new password** before it lets
-you in - enter and confirm a new one, and you are signed in.
+**First sign-in with a temporary password.** People created in the Admin console are **emailed an
+invitation** with their username and a one-time **temporary** password. On first sign-in the app
+asks you to **set a new password** before it lets you in - enter and confirm a new one, and you are
+signed in. (If the email does not arrive, the admin can read out the same temporary password shown
+once in the console at creation time.)
 
 **Admins sign in separately, with mandatory MFA.** Administrators are in a **separate login** with
 multi-factor authentication **required**. On the login screen click **Admin sign-in**, then enter
@@ -79,10 +81,11 @@ Leads can now register bundles at that point.
 
 **Add a person** - give an email, pick a **role** (VOLUNTEER / LEAD / SHELTER / ADMIN), and for
 a SHELTER person bind them to a shelter id (only a shelter in **your own org** is accepted);
-for a VOLUNTEER optionally set **max claims**. On success the console shows a **one-time
-temporary password** - copy it and hand it to the person **once**; it is never shown again. They
-sign in with it, are prompted to set their own password, and are already APPROVED in your org. A new
-**ADMIN** is created in the admin login and must set up MFA on their first sign-in (section 2).
+for a VOLUNTEER optionally set **max claims**. On success the person is **emailed an invitation**
+with their username and a one-time **temporary password**; the console also shows that temporary
+password once as a fallback - copy it only if the email does not reach them. They sign in, are
+prompted to set their own password, and are already APPROVED in your org. A new **ADMIN** is created
+in the admin login and must set up MFA on their first sign-in (section 2).
 
 > **Security.** Admin accounts can create users and grant roles, so admin access is protected by
 > **mandatory MFA enforced at the identity layer**: administrators live in a separate Cognito user
@@ -100,8 +103,9 @@ sign in with it, are prompted to set their own password, and are already APPROVE
 **Dashboard tiles**
 
 - **Needs posted** - every need this shelter has created.
-- **Still open** - needs not yet cancelled.
+- **Still open** - needs not yet cancelled or fully met.
 - **Open · tonight** - open needs with urgency `TONIGHT` (shown in red - these are the priority).
+- **Overdue (SLA)** - open needs past their time window (see **Age / SLA** below) - chase these first.
 - **Units received** - total items delivered against this shelter's needs so far.
 
 **Post a need** (left card)
@@ -114,11 +118,24 @@ sign in with it, are prompted to set their own password, and are already APPROVE
 **Your needs** (table)
 
 A live table of this shelter's needs, **sorted by urgency then oldest-first**, with a colour
-**urgency badge** and a **status** pill. Each open need has inline **Actions**:
+**urgency badge**, a **Remaining** count, an **Age / SLA** warning, and a **status** pill. Each
+open need has inline **Actions**:
 
-- **Receive** - type the quantity that arrived and click Receive. "Recv" and the dashboard
-  "Units received" go up. Do this each time a delivery lands.
+- **Receive** - type the quantity that arrived and click Receive. "Recv" goes up and **Remaining**
+  (`requested - received`) goes down. Record **each** delivery as it lands - receipts add up, so a
+  need can be filled over several drops (a **partial** receipt keeps the need open and highlights how
+  many items are still outstanding).
 - **Cancel** - removes the need from every board (yours and the org-wide board).
+
+**Remaining & auto-fulfilment.** The **Remaining** column shows how many items are still needed; while
+some but not all have arrived it is highlighted ("N left"). When receipts **meet or exceed** the
+requested quantity the need flips to **FULFILLED** automatically and drops off the org-wide open-needs
+board, so leads and volunteers stop seeing an already-met need.
+
+**Age / SLA warning.** Each open need is given a time window from when it was posted - **TONIGHT = 24h,
+48H = 48h, WEEK = 7 days**. The badge counts down ("5h left"); it turns **amber** when the need is
+close to its deadline ("expiring"), and **red** once the window has passed ("N over" - time surpassed),
+and the whole row is tinted. Use it to chase needs that are running late.
 
 Click **Refresh** to pull the latest.
 
@@ -128,14 +145,17 @@ Click **Refresh** to pull the latest.
 
 ![Lead screen](images/ui-lead.png)
 
-**Dashboard tiles**: open needs across the org, how many are needed tonight, available
-bundles, and total units on offer.
+**Dashboard tiles**: open needs across the org, how many are needed tonight, how many are
+**overdue (SLA)**, available bundles, and total units on offer.
 
 **Step 1 - Pick an open need to supply** (full-width table)
 
 Every open need in your org, **sorted by urgency then oldest-first**, with a radio indicator
 per row. **Click a row** and the bundle form below is pre-filled with that need's item type,
-size, and quantity - no retyping. Urgency badges make `TONIGHT` needs obvious.
+size, and quantity - no retyping. Urgency badges make `TONIGHT` needs obvious; the **Age / SLA**
+badge flags needs that are expiring (amber) or past their window (red), and the **Remaining** column
+shows how many items a partially-filled need still needs. Fully met needs disappear from this board
+automatically.
 
 **Step 2 - Register a supply bundle** (left card)
 

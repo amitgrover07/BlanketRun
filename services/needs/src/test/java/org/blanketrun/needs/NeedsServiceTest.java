@@ -88,4 +88,28 @@ class NeedsServiceTest {
     assertEquals(7, out.get(0).receivedDelta());
     assertEquals("7", getNeed("sh1", needId).get("received").n());
   }
+
+  @Test void partialReceiptStaysOpenAndOnBoard() {
+    var posted = svc.postNeeds(new PostNeedsCommand("sh1", "org1", "del",
+        List.of(new NeedLine("BLANKET", "ADULT", 25, "TONIGHT"))));
+    String needId = posted.get(0).needId();
+    svc.confirmReceipt("sh1", needId, 10);                 // 10 of 25 -> still short
+    var need = getNeed("sh1", needId);
+    assertEquals("OPEN", need.get("status").s());          // remains open
+    assertEquals("10", need.get("received").n());          // remaining = 25 - 10 = 15
+    assertNotNull(need.get("GSI1PK"));                     // still on org open-needs board
+  }
+
+  @Test void fullReceiptFulfillsAndDropsOffBoard() {
+    var posted = svc.postNeeds(new PostNeedsCommand("sh1", "org1", "del",
+        List.of(new NeedLine("BLANKET", "ADULT", 25, "TONIGHT"))));
+    String needId = posted.get(0).needId();
+    svc.confirmReceipt("sh1", needId, 10);                 // partial
+    svc.confirmReceipt("sh1", needId, 20);                 // 30 >= 25 -> fulfilled (over-receive ok)
+    var need = getNeed("sh1", needId);
+    assertEquals("FULFILLED", need.get("status").s());     // flipped once met
+    assertEquals("30", need.get("received").n());
+    assertNull(need.get("GSI1PK"));                        // removed from org open-needs board
+    assertNull(need.get("GSI1SK"));
+  }
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { apiFetch } from './api';
 import { UserInfo } from './session';
-import { Card, Msg, errText, ITEM_TYPES, URGENCIES, UrgencyBadge, sortNeeds, listFrom, Need } from './ui';
+import { Card, Msg, errText, ITEM_TYPES, URGENCIES, UrgencyBadge, SlaBadge, needSla, remainingOf, isPartial, sortNeeds, listFrom, Need } from './ui';
 
 export default function ShelterPanel({ user, onChange }: { user: UserInfo; onChange?: () => void }) {
   const [itemType, setItemType] = useState('BLANKET');
@@ -106,17 +106,24 @@ export default function ShelterPanel({ user, onChange }: { user: UserInfo; onCha
       <Card title="Your needs" sub="Live from the shelter read model - receive or cancel inline">
         <button className="ghost sm" onClick={refresh}>Refresh</button>
         <table style={{ marginTop: 12 }}>
-          <thead><tr><th>Item</th><th>Size</th><th>Req</th><th>Recv</th><th>Urgency</th><th>Status</th><th>Actions</th></tr></thead>
+          <thead><tr><th>Item</th><th>Size</th><th>Req</th><th>Recv</th><th>Remaining</th><th>Urgency</th><th>Age / SLA</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody>
-            {needs.length === 0 && <tr><td colSpan={7} className="sub">No needs yet.</td></tr>}
+            {needs.length === 0 && <tr><td colSpan={9} className="sub">No needs yet.</td></tr>}
             {needs.map((n) => {
-              const open = (n.status ?? 'OPEN') === 'OPEN';
+              const status = n.status ?? 'OPEN';
+              const open = status === 'OPEN';
+              const overdue = open && needSla(n).state === 'OVERDUE';
+              const rem = remainingOf(n);
               return (
-                <tr key={n.needId}>
+                <tr key={n.needId} className={overdue ? 'row-overdue' : undefined}>
                   <td>{n.itemType}</td><td>{n.size ?? '-'}</td>
                   <td>{n.requested ?? '-'}</td><td>{n.received ?? 0}</td>
+                  <td>{open
+                    ? <span className={isPartial(n) ? 'rem partial' : 'rem'}>{rem}{isPartial(n) ? ' left' : ''}</span>
+                    : <span className="sub">{rem === 0 ? 'met' : rem}</span>}</td>
                   <td><UrgencyBadge u={n.urgency} /></td>
-                  <td><span className={`pill${open ? '' : ' warn'}`}>{n.status ?? '-'}</span></td>
+                  <td>{open ? <SlaBadge n={n} /> : <span className="sub">-</span>}</td>
+                  <td><span className={`pill${open ? '' : status === 'FULFILLED' ? ' ok' : ' warn'}`}>{status}</span></td>
                   <td>
                     {open ? (
                       <div className="row-actions">

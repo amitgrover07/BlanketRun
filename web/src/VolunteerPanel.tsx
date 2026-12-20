@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { apiFetch } from './api';
 import { UserInfo } from './session';
-import { Card, Msg, errText, fetchOpenNeeds, listFrom, UrgencyBadge, StatePill, Need, Run } from './ui';
+import { Card, Msg, errText, fetchOpenNeeds, listFrom, UrgencyBadge, SlaBadge, needSla, remainingOf, isPartial, StatePill, Need, Run } from './ui';
 
 interface Bundle { bundleId: string; pointId?: string; qtyTotal?: number; }
 
@@ -90,18 +90,23 @@ export default function VolunteerPanel({ user, onChange }: { user: UserInfo; onC
         sub={`Org ${user.orgId ?? '-'} · sorted by urgency, then oldest first. Click a row to select it.`}>
         <button className="ghost sm" onClick={refresh}>Refresh</button>
         <table style={{ marginTop: 12 }}>
-          <thead><tr><th></th><th>Urgency</th><th>Item</th><th>Size</th><th>Req</th><th>Recv</th><th>Shelter</th></tr></thead>
+          <thead><tr><th></th><th>Urgency</th><th>Age / SLA</th><th>Item</th><th>Size</th><th>Req</th><th>Recv</th><th>Remaining</th><th>Shelter</th></tr></thead>
           <tbody>
-            {needs.length === 0 && <tr><td colSpan={7} className="sub">No open needs right now.</td></tr>}
-            {needs.map((n) => (
-              <tr key={n.needId} className={`pick${n.needId === needId ? ' sel' : ''}`} onClick={() => setNeedId(n.needId)}>
+            {needs.length === 0 && <tr><td colSpan={9} className="sub">No open needs right now.</td></tr>}
+            {needs.map((n) => {
+              const overdue = needSla(n).state === 'OVERDUE';
+              return (
+              <tr key={n.needId} className={`pick${n.needId === needId ? ' sel' : ''}${overdue ? ' row-overdue' : ''}`} onClick={() => setNeedId(n.needId)}>
                 <td><span className="radio" /></td>
                 <td><UrgencyBadge u={n.urgency} /></td>
+                <td><SlaBadge n={n} /></td>
                 <td>{n.itemType}</td><td>{n.size ?? '-'}</td>
                 <td>{n.requested ?? '-'}</td><td>{n.received ?? 0}</td>
+                <td><span className={isPartial(n) ? 'rem partial' : 'rem'}>{remainingOf(n)}</span></td>
                 <td className="mono">{n.shelterId ?? '-'}</td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </Card>

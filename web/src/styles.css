@@ -82,6 +82,17 @@ button.sm { padding: 5px 11px; font-size: 12px; }
 .urg.t2 { background: #fef3c7; color: #92400e; }   /* 48H */
 .urg.t3 { background: #e0edff; color: #1d4ed8; }   /* WEEK */
 
+/* SLA / age warning badge */
+.sla { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.sla.ok { color: var(--muted); }
+.sla.soon { background: #fef3c7; color: #92400e; font-weight: 700; }      /* expiring soon */
+.sla.overdue { background: #fde8e8; color: #b91c1c; font-weight: 700; }   /* time surpassed */
+tr.row-overdue td { background: #fff6f6; }   /* needs past their SLA window */
+
+/* remaining-quantity cell */
+.rem { font-weight: 600; }
+.rem.partial { color: #92400e; font-weight: 700; }   /* partially received - some still outstanding */
+
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); }
 th { color: var(--muted); font-weight: 600; }

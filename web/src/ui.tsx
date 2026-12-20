@@ -66,6 +66,68 @@ export function UrgencyBadge({ u }: { u?: string }) {
   return <span className={`urg ${cls}`}>{u ?? '-'}</span>;
 }
 
+/** Items still outstanding on a need: requested - received, never below zero (over-receive = 0 left). */
+export function remainingOf(n: Need): number {
+  return Math.max(0, (n.requested ?? 0) - (n.received ?? 0));
+}
+
+/** True when some but not all of the requested quantity has been received. */
+export function isPartial(n: Need): boolean {
+  const recv = n.received ?? 0;
+  return recv > 0 && recv < (n.requested ?? 0);
+}
+
+/** Hours a need has to be fulfilled, by urgency. Drives the on-screen SLA/age warning. */
+export function slaHours(u?: string): number {
+  if (u === 'TONIGHT') return 24;   // same night
+  if (u === '48H') return 48;       // two days
+  return 24 * 7;                    // WEEK (default)
+}
+
+export type SlaState = 'OK' | 'SOON' | 'OVERDUE';
+
+export interface Sla {
+  state: SlaState;
+  label: string;          // e.g. "2d left", "5h left", "1d over"
+  deadline: Date | null;  // createdAt + window, null when createdAt missing/bad
+}
+
+/** Short human duration, hours under 48 then days. */
+function fmtDur(ms: number): string {
+  const h = Math.round(ms / 3_600_000);
+  if (h < 1) return `${Math.max(1, Math.round(ms / 60_000))}m`;
+  if (h < 48) return `${h}h`;
+  return `${Math.round(h / 24)}d`;
+}
+
+/**
+ * Time-to-deadline for a need from its createdAt + urgency window.
+ * OVERDUE = past deadline (time surpassed). SOON = inside the last 25% of the
+ * window (min 6h) - "expiring". `now` is injectable for testing.
+ */
+export function needSla(n: Need, now: Date = new Date()): Sla {
+  if (!n.createdAt) return { state: 'OK', label: '-', deadline: null };
+  const created = new Date(n.createdAt);
+  if (isNaN(created.getTime())) return { state: 'OK', label: '-', deadline: null };
+  const windowMs = slaHours(n.urgency) * 3_600_000;
+  const deadline = new Date(created.getTime() + windowMs);
+  const msLeft = deadline.getTime() - now.getTime();
+  if (msLeft < 0) return { state: 'OVERDUE', label: `${fmtDur(-msLeft)} over`, deadline };
+  const soonMs = Math.max(windowMs * 0.25, 6 * 3_600_000);
+  const state: SlaState = msLeft <= soonMs ? 'SOON' : 'OK';
+  return { state, label: `${fmtDur(msLeft)} left`, deadline };
+}
+
+/** Age/expiry badge for an OPEN need. Red = time surpassed, amber = expiring soon. */
+export function SlaBadge({ n }: { n: Need }) {
+  const s = needSla(n);
+  const title = s.deadline ? `Due ${s.deadline.toLocaleString()}` : '';
+  if (s.state === 'OK') return <span className="sla ok" title={title}>{s.label}</span>;
+  const cls = s.state === 'OVERDUE' ? 'overdue' : 'soon';
+  const icon = s.state === 'OVERDUE' ? '\u26A0 ' : '\u23F3 ';
+  return <span className={`sla ${cls}`} title={title}>{icon}{s.label}</span>;
+}
+
 export function StatTile({ n, label, tone }: { n: number | string; label: string; tone?: 'hot' | 'accent' }) {
   return (
     <div className={`tile${tone ? ' ' + tone : ''}`}>

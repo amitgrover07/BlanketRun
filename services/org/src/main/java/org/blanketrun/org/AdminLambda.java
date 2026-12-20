@@ -131,17 +131,22 @@ public class AdminLambda implements RequestHandler<APIGatewayProxyRequestEvent, 
     String password = generatePassword();
     int maxClaims = b.maxClaims() == null ? 3 : Math.max(1, Math.min(20, b.maxClaims()));
 
-    // 1) create (or fail if the email already exists), suppressing Cognito's invite email
+    // 1) create AND email the invite to the new user. We supply the temporary password (so we also know
+    //    it, to show the admin as a fallback) and ask Cognito to deliver the standard invitation email
+    //    (username + temporary password) to the user's email. The temp password is non-permanent, so the
+    //    user must set their own at first sign-in. (NOTE: uses Cognito's default email - low volume/
+    //    deliverability; configure SES on the pools for production.)
     try {
-      cog.adminCreateUser(r -> r.userPoolId(targetPool).username(email).messageAction(MessageActionType.SUPPRESS)
+      cog.adminCreateUser(r -> r.userPoolId(targetPool).username(email)
+          .temporaryPassword(password)
+          .desiredDeliveryMediums(DeliveryMediumType.EMAIL)
           .userAttributes(
               AttributeType.builder().name("email").value(email).build(),
               AttributeType.builder().name("email_verified").value("true").build()));
     } catch (UsernameExistsException e) {
       throw new ApiError(409, "USER_EXISTS", "A user with that email already exists");
     }
-    // 2) temporary password (force-change at first sign-in), 3) group, 4) tenant + approval attrs
-    cog.adminSetUserPassword(r -> r.userPoolId(targetPool).username(email).password(password).permanent(false));
+    // 2) group, 3) tenant + approval attrs
     cog.adminAddUserToGroup(r -> r.userPoolId(targetPool).username(email).groupName(b.role()));
     var attrs = new ArrayList<AttributeType>(List.of(
         AttributeType.builder().name("custom:orgId").value(orgId).build(),
@@ -157,7 +162,8 @@ public class AdminLambda implements RequestHandler<APIGatewayProxyRequestEvent, 
 
     var out = new LinkedHashMap<String, Object>();
     out.put("email", email); out.put("role", b.role()); out.put("sub", sub);
-    out.put("tempPassword", password);   // returned once to the admin over HTTPS; never logged
+    out.put("emailed", true);            // Cognito sent the invite (username + temp password) to the user
+    out.put("tempPassword", password);   // returned once to the admin as a fallback; never logged
     return Http.json(201, out);
   }
 

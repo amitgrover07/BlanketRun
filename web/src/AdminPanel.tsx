@@ -78,7 +78,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
       if (role === 'VOLUNTEER') body.maxClaims = Number(maxClaims);
       const res = await apiFetch<{ email: string; tempPassword: string }>('/admin/users', { method: 'POST', body });
       setCreated({ email: res.email, password: res.tempPassword });
-      setUsrMsg({ kind: 'ok', text: `User ${res.email} created as ${role}.` });
+      setUsrMsg({ kind: 'ok', text: `User ${res.email} created as ${role}. An invitation email with their sign-in details was sent.` });
       setEmail(''); await load();
     } catch (e) { setUsrMsg({ kind: 'err', text: errText(e) }); }
     finally { setBusy(false); }
@@ -164,7 +164,11 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
         <Msg m={usrMsg} />
         {created && (
           <div className="msg ok" style={{ marginTop: 10 }}>
-            <b>{created.email}</b> created. One-time password (shown once - copy it now):
+            <b>{created.email}</b> created. An invitation email with their username and a temporary
+            password was sent to them. They must change the password at first sign-in.
+            <div style={{ marginTop: 6 }}>
+              Fallback (if the email does not arrive) &mdash; temporary password, shown once, copy it now:
+            </div>
             <div className="mono" style={{ marginTop: 6, fontSize: 14 }}>{created.password}</div>
           </div>
         )}

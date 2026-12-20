@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { apiFetch } from './api';
 import { UserInfo, hasGroup } from './session';
-import { Card, StatTile, Msg, errText, fetchOpenNeeds, listFrom, Need } from './ui';
+import { Card, StatTile, Msg, errText, fetchOpenNeeds, listFrom, needSla, Need } from './ui';
 
 interface Bundle { bundleId: string; pointId?: string; qtyTotal?: number; }
 
@@ -29,11 +29,14 @@ export default function Dashboard({ user, tick }: { user: UserInfo; tick: number
 
   useEffect(() => { load(); }, [load, tick]);
 
+  const isOpen = (n: Need) => (n.status ?? 'OPEN') === 'OPEN';
   const tonightOpen = open.filter((n) => n.urgency === 'TONIGHT').length;
+  const openOverdue = open.filter((n) => needSla(n).state === 'OVERDUE').length;
   const bundleQty = bundles.reduce((s, b) => s + (b.qtyTotal ?? 0), 0);
 
-  const mineOpen = mine.filter((n) => (n.status ?? 'OPEN') === 'OPEN').length;
-  const mineTonight = mine.filter((n) => n.urgency === 'TONIGHT' && (n.status ?? 'OPEN') === 'OPEN').length;
+  const mineOpen = mine.filter(isOpen).length;
+  const mineTonight = mine.filter((n) => n.urgency === 'TONIGHT' && isOpen(n)).length;
+  const mineOverdue = mine.filter((n) => isOpen(n) && needSla(n).state === 'OVERDUE').length;
   const mineRecv = mine.reduce((s, n) => s + (n.received ?? 0), 0);
 
   return (
@@ -46,12 +49,14 @@ export default function Dashboard({ user, tick }: { user: UserInfo; tick: number
           <StatTile n={mine.length} label="Needs posted" />
           <StatTile n={mineOpen} label="Still open" tone="accent" />
           <StatTile n={mineTonight} label="Open · tonight" tone="hot" />
+          <StatTile n={mineOverdue} label="Overdue (SLA)" tone="hot" />
           <StatTile n={mineRecv} label="Units received" />
         </div>
       ) : (
         <div className="tiles">
           <StatTile n={open.length} label="Open needs" tone="accent" />
           <StatTile n={tonightOpen} label="Needed tonight" tone="hot" />
+          <StatTile n={openOverdue} label="Overdue (SLA)" tone="hot" />
           <StatTile n={bundles.length} label="Available bundles" />
           <StatTile n={bundleQty} label="Units on offer" />
         </div>

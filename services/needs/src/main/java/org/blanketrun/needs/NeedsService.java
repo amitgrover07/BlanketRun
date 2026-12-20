@@ -103,9 +103,35 @@ public class NeedsService {
         .conditionExpression("attribute_exists(PK)")
         .expressionAttributeValues(Map.of(":q", n(qty), ":t", s(Instant.now().toString()), ":one", n(1)))
         .returnValues(ReturnValue.ALL_NEW).build()).attributes();
+
+    int received = Integer.parseInt(res.get("received").n());
+    int requested = Integer.parseInt(res.get("requested").n());
+    String status = res.get("status") != null ? res.get("status").s() : "OPEN";
+    int version = Integer.parseInt(res.get("version").n());
+
+    // When cumulative receipts meet or exceed the request, the need is fulfilled: flip it to
+    // FULFILLED and drop it off the org-wide open-needs board (GSI1), exactly as a cancel does, so a
+    // met need stops showing to leads/volunteers. A still-partial receipt leaves it OPEN and on the
+    // board - the remaining = requested - received is then shown in the UI. The flip is guarded on
+    // status = OPEN so two concurrent receipts that both cross the threshold only fulfill once.
+    if (received >= requested && "OPEN".equals(status)) {
+      try {
+        var done = ddb.updateItem(UpdateItemRequest.builder().tableName(table)
+            .key(NeedsKeys.need(shelterId, needId))
+            .updateExpression("SET #s = :f, updatedAt = :t, version = version + :one REMOVE GSI1PK, GSI1SK")
+            .conditionExpression("#s = :open")
+            .expressionAttributeNames(Map.of("#s", "status"))
+            .expressionAttributeValues(Map.of(":f", s("FULFILLED"), ":open", s("OPEN"),
+                ":t", s(Instant.now().toString()), ":one", n(1)))
+            .returnValues(ReturnValue.ALL_NEW).build()).attributes();
+        version = Integer.parseInt(done.get("version").n());
+      } catch (ConditionalCheckFailedException alreadyFulfilled) {
+        // A concurrent receipt fulfilled it first; the need is already off the board. Not an error.
+      }
+    }
+
     return List.of(new NeedEventPayload(NeedEventPayload.RECEIVED, needId,
-        shelterId, res.get("orgId").s(), res.get("itemType").s(), 0, qty,
-        Integer.parseInt(res.get("version").n())));
+        shelterId, res.get("orgId").s(), res.get("itemType").s(), 0, qty, version));
   }
 
   /** Optimistic-locked update; 409 STALE_NEED on version mismatch. Returns the new item image. */
