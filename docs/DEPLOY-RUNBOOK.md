@@ -23,7 +23,10 @@ Ordered checklist to take the repo from `main` to a running AWS deployment. Assu
 ## 3. Auth (Cognito) (impl-guide §4, ADR-009)
 - [ ] Decide email-only (pilot) vs phone OTP (needs TRAI **DLT registration** — budget weeks). Email recommended for the pilot.
 - [ ] Confirm the web client is write-scoped (cannot set `custom:orgId`/`status`) — already in `api-stack.ts`.
-- [ ] Create the first ADMIN user; set `custom:orgId = org_pilot` via `AdminUpdateUserAttributes`.
+- [ ] Create the first ADMIN user; set `custom:orgId = org_pilot` via `AdminUpdateUserAttributes`
+  (the demo seed does this for `ORG1`). To stand up **another** org later, bootstrap its first admin:
+  `ORG_ID=ORG_X CITY=DEL ADMIN_EMAIL=admin@x.org bash scripts/create-org.sh` — that admin then
+  self-provisions their org from the console (orgs are tenants; a tenant admin cannot create orgs).
 
 ### 3a. Production email via SES (non-admin invitations)
 By default the main pool uses Cognito's built-in email (low volume, weak deliverability). To send

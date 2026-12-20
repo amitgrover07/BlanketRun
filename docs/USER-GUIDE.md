@@ -28,6 +28,55 @@ volunteer board. If you don't see something immediately, click **Refresh**.
 
 ---
 
+## 1a. Roles and organisations
+
+### The four roles
+
+| Role | Who they are | What they can do | Key scoping |
+|------|--------------|------------------|-------------|
+| **SHELTER** | Staff at a relief shelter | Post needs for their shelter, record receipts, cancel needs | Bound to **one shelter** (`custom:shelterId`); can only act on that shelter's needs |
+| **LEAD** | An org coordinator | See all open needs across the org, register supply bundles at collection points, confirm pickups | Sees the whole **org**, not tied to one shelter |
+| **VOLUNTEER** | A field volunteer | See open needs + available bundles, claim a bundle (gets a short lease), confirm pickup/delivery, redirect | Limited by **max concurrent claims**; org-scoped |
+| **ADMIN** | Org administrator | Provision the org: create shelters, collection points, and users (any role); approve/scope them | Lives in a **separate MFA-required pool**; pinned to one org |
+
+Every role except ADMIN lives in the main user pool with **MFA optional**. ADMINs live in a
+**separate pool with MFA required** (they can create users and grant roles, so their sessions must
+always be second-factor authenticated). A user's role is a Cognito **group** on their token; their
+tenant and approval are Cognito attributes (`custom:orgId`, `custom:cityId`, `custom:status`,
+and for a shelter user `custom:shelterId`) that **only an admin flow can set** - a user can never
+set their own.
+
+### What an "organisation" (org) is
+
+An **org** is a **tenant** - one NGO / relief operator. It is not a record you manage in a table;
+it is an **id** (e.g. `ORG1`) carried as `custom:orgId` on every user, and stamped onto every
+shelter, collection point, need, bundle and run that org creates. All reads and writes are filtered
+by it, which is the platform's isolation guarantee: **one org can never see or touch another org's
+data.** A **city** (`custom:cityId`, e.g. `DEL`) scopes the org-wide open-needs board within an org.
+
+Because an admin's `orgId` comes from **their own token**, everything they create in the console
+(shelters, points, users - including new admins) automatically inherits **their** org. That is why
+the console has no "choose org" field: an admin only ever operates inside their own org.
+
+### Creating a new org
+
+Since a tenant admin is pinned to their own org, they **cannot** (and should not) create other orgs
+from the UI - that would mint tenants they can't govern and weaken isolation. Creating a new org is a
+**platform-operator** action: stand up the new org's **first admin**, who then self-provisions the
+rest of that org from the console. Run this once per new org in CloudShell (from the repo root, after
+a deploy):
+
+```bash
+ORG_ID=ORG_DELHI CITY=DEL ADMIN_EMAIL=admin@ngo.org bash scripts/create-org.sh
+```
+
+It creates that admin in the admin pool (ADMIN group, MFA required, `custom:orgId=ORG_DELHI`,
+APPROVED) with a one-time password printed to you - **hand it over securely; it is not emailed**. The
+new admin signs in, sets a password, sets up an authenticator app, then provisions their org's
+shelters, collection points and staff - all automatically scoped to `ORG_DELHI`.
+
+---
+
 ## 2. Signing in
 
 Open the app URL (the CloudFront link printed by the deploy). Sign in with the email and
