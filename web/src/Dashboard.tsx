@@ -37,7 +37,7 @@ export default function Dashboard({ user, tick }: { user: UserInfo; tick: number
   const mineRecv = mine.reduce((s, n) => s + (n.received ?? 0), 0);
 
   return (
-    <Card title="Dashboard" sub={isShelter ? `Shelter ${user.shelterId ?? '—'} overview` : `Live demand · org ${user.orgId ?? '—'}`}>
+    <Card title="Dashboard" sub={isShelter ? `Shelter ${user.shelterId ?? '-'} overview` : `Live demand · org ${user.orgId ?? '-'}`}>
       <div className="row-actions" style={{ marginBottom: 12 }}>
         <button className="ghost sm" onClick={load}>Refresh</button>
       </div>

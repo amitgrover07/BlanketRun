@@ -10,7 +10,7 @@ const uuid = () =>
 /**
  * Offline command outbox. Commands are queued locally with an idempotency key and replayed in
  * device-time order when back online; the server validates each and we clear on APPLIED/DUPLICATE,
- * surface REJECTED. Claims are never queued — they must be globally consistent (ADR-006).
+ * surface REJECTED. Claims are never queued - they must be globally consistent (ADR-006).
  */
 export class Outbox {
   private flushing = false;

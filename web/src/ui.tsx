@@ -42,14 +42,14 @@ export function listFrom<T>(res: unknown, ...keys: string[]): T[] {
   return [];
 }
 
-/** GET /needs/open — org+city scoped, already urgency-then-time ordered by the backend. */
+/** GET /needs/open - org+city scoped, already urgency-then-time ordered by the backend. */
 export async function fetchOpenNeeds(): Promise<Need[]> {
   return listFrom<Need>(await apiFetch('/needs/open'), 'needs');
 }
 
 export function UrgencyBadge({ u }: { u?: string }) {
   const cls = u === 'TONIGHT' ? 't1' : u === '48H' ? 't2' : 't3';
-  return <span className={`urg ${cls}`}>{u ?? '—'}</span>;
+  return <span className={`urg ${cls}`}>{u ?? '-'}</span>;
 }
 
 export function StatTile({ n, label, tone }: { n: number | string; label: string; tone?: 'hot' | 'accent' }) {

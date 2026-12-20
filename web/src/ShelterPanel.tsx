@@ -74,9 +74,9 @@ export default function ShelterPanel({ user, onChange }: { user: UserInfo; onCha
             {needs.length === 0 && <tr><td colSpan={6} className="sub">No needs yet.</td></tr>}
             {needs.map((n) => (
               <tr key={n.needId}>
-                <td>{n.itemType}</td><td>{n.size ?? '—'}</td>
-                <td>{n.requested ?? '—'}</td><td>{n.received ?? 0}</td>
-                <td><UrgencyBadge u={n.urgency} /></td><td><span className="pill">{n.status ?? '—'}</span></td>
+                <td>{n.itemType}</td><td>{n.size ?? '-'}</td>
+                <td>{n.requested ?? '-'}</td><td>{n.received ?? 0}</td>
+                <td><UrgencyBadge u={n.urgency} /></td><td><span className="pill">{n.status ?? '-'}</span></td>
               </tr>
             ))}
           </tbody>

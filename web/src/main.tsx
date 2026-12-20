@@ -27,6 +27,6 @@ bootstrap().catch((e) => {
   root.textContent = '';
   const p = document.createElement('p');
   p.style.cssText = 'color:#ff6b6b;font-family:sans-serif;padding:24px';
-  p.textContent = `Failed to load config: ${String(e)}`; // textContent — no HTML injection
+  p.textContent = `Failed to load config: ${String(e)}`; // textContent - no HTML injection
   root.appendChild(p);
 });

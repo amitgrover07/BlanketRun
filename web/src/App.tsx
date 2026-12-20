@@ -49,7 +49,7 @@ export default function App() {
       <div className="container">
         {!approved && (
           <div className="msg err" style={{ marginBottom: 16 }}>
-            Account status is <b>{user.status ?? 'unset'}</b>, not APPROVED — most actions will be rejected until an admin approves this user.
+            Account status is <b>{user.status ?? 'unset'}</b>, not APPROVED - most actions will be rejected until an admin approves this user.
           </div>
         )}
         {approved && (hasGroup(user, 'SHELTER') || hasGroup(user, 'LEAD') || hasGroup(user, 'VOLUNTEER')) && (

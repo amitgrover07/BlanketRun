@@ -25,7 +25,7 @@ export default function Login({ onSignedIn }: { onSignedIn: () => void }) {
     <div className="login-wrap">
       <div className="card">
         <h2>Blanket Run</h2>
-        <div className="sub">Warm-item donation logistics — Delhi</div>
+        <div className="sub">Warm-item donation logistics - Delhi</div>
         <form onSubmit={submit}>
           <label>Email</label>
           <input type="email" value={email} autoComplete="username"

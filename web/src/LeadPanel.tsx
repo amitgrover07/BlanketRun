@@ -36,7 +36,7 @@ export default function LeadPanel({ user, onChange }: { user: UserInfo; onChange
         method: 'POST',
         body: { pointId, lines: [{ itemType, size, qty: Number(qty) }] },
       });
-      setBundleMsg({ kind: 'ok', text: `Bundle created: ${res.bundleId} — appears on the volunteer board once the projection catches up (a few seconds).` });
+      setBundleMsg({ kind: 'ok', text: `Bundle created: ${res.bundleId} - appears on the volunteer board once the projection catches up (a few seconds).` });
       onChange?.();
     } catch (e) { setBundleMsg({ kind: 'err', text: errText(e) }); }
     finally { setBusy(false); }
@@ -55,7 +55,7 @@ export default function LeadPanel({ user, onChange }: { user: UserInfo; onChange
 
   return (
     <div className="grid">
-      <Card title="Open needs across the org" sub="Sorted by urgency, then oldest first — match supply bundles to the top rows">
+      <Card title="Open needs across the org" sub="Sorted by urgency, then oldest first - match supply bundles to the top rows">
         <button className="ghost sm" onClick={loadNeeds}>Refresh</button>
         <Msg m={needsMsg} />
         <table style={{ marginTop: 12 }}>
@@ -65,9 +65,9 @@ export default function LeadPanel({ user, onChange }: { user: UserInfo; onChange
             {needs.map((n) => (
               <tr key={n.needId}>
                 <td><UrgencyBadge u={n.urgency} /></td>
-                <td>{n.itemType}</td><td>{n.size ?? '—'}</td>
-                <td>{n.requested ?? '—'}</td><td>{n.received ?? 0}</td>
-                <td className="mono">{n.shelterId ?? '—'}</td>
+                <td>{n.itemType}</td><td>{n.size ?? '-'}</td>
+                <td>{n.requested ?? '-'}</td><td>{n.received ?? 0}</td>
+                <td className="mono">{n.shelterId ?? '-'}</td>
               </tr>
             ))}
           </tbody>
