@@ -5,6 +5,7 @@ import Dashboard from './Dashboard';
 import ShelterPanel from './ShelterPanel';
 import LeadPanel from './LeadPanel';
 import VolunteerPanel from './VolunteerPanel';
+import AdminPanel from './AdminPanel';
 import { currentUser, hasGroup, UserInfo } from './session';
 
 export default function App() {
@@ -58,9 +59,7 @@ export default function App() {
         {hasGroup(user, 'SHELTER') && <ShelterPanel user={user} onChange={bump} />}
         {hasGroup(user, 'LEAD') && <LeadPanel user={user} onChange={bump} />}
         {hasGroup(user, 'VOLUNTEER') && <VolunteerPanel user={user} onChange={bump} />}
-        {hasGroup(user, 'ADMIN') && !hasGroup(user, 'LEAD') && (
-          <div className="card"><h2>Admin</h2><div className="sub">Use LEAD/SHELTER/VOLUNTEER accounts to exercise the flows. Admin console actions are out of scope for this first UI.</div></div>
-        )}
+        {hasGroup(user, 'ADMIN') && <AdminPanel user={user} />}
         {role === 'NONE' && (
           <div className="card"><h2>No role</h2><div className="sub">This account is in no group. An admin must add it to SHELTER, LEAD, or VOLUNTEER.</div></div>
         )}

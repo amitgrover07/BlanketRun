@@ -125,6 +125,7 @@ export function buildApi(stack: Stack, deps: {
   const release = javaFn('ReleaseFn', RUNS, 'org.blanketrun.runs.ReleaseLambda::handleRequest', deps.runsTable, runsEnv);
   const runGet = javaFn('RunGetFn', RUNS, 'org.blanketrun.runs.RunGetLambda::handleRequest', deps.runsTable, runsEnv, true);
   const runsMine = javaFn('RunsMineFn', RUNS, 'org.blanketrun.runs.RunsMineLambda::handleRequest', deps.runsTable, runsEnv, true);
+  const runsActive = javaFn('RunsActiveFn', RUNS, 'org.blanketrun.runs.RunsActiveLambda::handleRequest', deps.runsTable, runsEnv, true);
   const bundleBoard = javaFn('BundleBoardFn', RUNS, 'org.blanketrun.runs.BundleBoardLambda::handleRequest', deps.runsTable, runsEnv, true);
   // Scheduled backstop: expires overdue leases a missed EventBridge schedule left behind, and logs
   // pledge-accounting integrity violations + per-run expiry failures (arch §7 self-healing, G1).
@@ -143,6 +144,38 @@ export function buildApi(stack: Stack, deps: {
   const needsPatch = javaFn('NeedsPatchFn', NEEDS_JAR, 'org.blanketrun.needs.NeedsPatchLambda::handleRequest', deps.needsTable, needsEnv);
   const inventory = javaFn('InventoryFn', 'services/inventory/target/inventory-1.0.0.jar',
     'org.blanketrun.inventory.InventoryLambda::handleRequest', deps.inventoryTable, { INVENTORY_TABLE: deps.inventoryTable.tableName });
+
+  // --- Admin console backend: provisions shelters/points/users across tables + Cognito. ADMIN-only
+  // (enforced in the handler). Needs write access to all three registry tables and admin Cognito
+  // actions on the pool. SECURITY: ship behind ADMIN-MFA enforcement before production (auth note).
+  const ORG_JAR = 'services/org/target/org-1.0.0.jar';
+  const adminFn = new lambda.Function(stack, 'AdminFn', {
+    runtime: lambda.Runtime.JAVA_21,
+    architecture: lambda.Architecture.ARM_64,
+    memorySize: 1024,
+    timeout: Duration.seconds(20),
+    snapStart: lambda.SnapStartConf.ON_PUBLISHED_VERSIONS,
+    handler: 'org.blanketrun.org.AdminLambda::handleRequest',
+    code: lambda.Code.fromAsset(ORG_JAR),
+    environment: {
+      NEEDS_TABLE: deps.needsTable.tableName,
+      INVENTORY_TABLE: deps.inventoryTable.tableName,
+      RUNS_TABLE: deps.runsTable.tableName,
+      USER_POOL_ID: deps.userPool.userPoolId,
+    },
+  });
+  deps.needsTable.grantReadWriteData(adminFn);
+  deps.inventoryTable.grantReadWriteData(adminFn);
+  deps.runsTable.grantReadWriteData(adminFn);
+  adminFn.addToRolePolicy(new iam.PolicyStatement({
+    actions: [
+      'cognito-idp:AdminCreateUser', 'cognito-idp:AdminSetUserPassword',
+      'cognito-idp:AdminAddUserToGroup', 'cognito-idp:AdminUpdateUserAttributes',
+      'cognito-idp:AdminGetUser', 'cognito-idp:AdminListGroupsForUser', 'cognito-idp:ListUsers',
+    ],
+    resources: [deps.userPool.userPoolArn],
+  }));
+  const adminAlias = new lambda.Alias(stack, 'AdminFnAlias', { aliasName: 'live', version: adminFn.currentVersion });
 
   const api = new apigw.RestApi(stack, 'BlanketRunApi', {
     restApiName: 'blanketrun-api',
@@ -164,6 +197,7 @@ export function buildApi(stack: Stack, deps: {
   const runs = api.root.addResource('runs');
   runs.addResource('claims').addMethod('POST', integ(claim), opts);           // VOLUNTEER
   runs.addResource('mine').addMethod('GET', integ(runsMine), opts);           // VOLUNTEER/LEAD (own runs)
+  runs.addResource('active').addMethod('GET', integ(runsActive), opts);       // LEAD/ADMIN (in-flight runs)
   const runId = runs.addResource('{runId}');
   runId.addMethod('GET', integ(runGet), opts);                                // VOLUNTEER/LEAD (track)
   runId.addResource('pickup').addMethod('POST', integ(pickup), opts);         // LEAD
@@ -182,5 +216,14 @@ export function buildApi(stack: Stack, deps: {
   const bundlesRes = api.root.addResource('bundles');
   bundlesRes.addMethod('POST', integ(inventory), opts);                       // LEAD (register supply)
   bundlesRes.addMethod('GET', integ(bundleBoard), opts);                      // VOLUNTEER (available board)
+
+  // Admin console: provision the tenant (ADMIN only; role enforced in the handler).
+  const adminInteg = new apigw.LambdaIntegration(adminAlias);
+  const adminRes = api.root.addResource('admin');
+  for (const name of ['shelters', 'points', 'users']) {
+    const r = adminRes.addResource(name);
+    r.addMethod('GET', adminInteg, opts);
+    r.addMethod('POST', adminInteg, opts);
+  }
   return { api, expireDlq };
 }

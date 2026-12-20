@@ -1,0 +1,199 @@
+package org.blanketrun.org;
+
+import com.amazonaws.services.lambda.runtime.Context;
+import com.amazonaws.services.lambda.runtime.RequestHandler;
+import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyRequestEvent;
+import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyResponseEvent;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.blanketrun.common.ApiError;
+import org.blanketrun.common.Auth;
+import org.blanketrun.common.Http;
+import software.amazon.awssdk.http.urlconnection.UrlConnectionHttpClient;
+import software.amazon.awssdk.services.cognitoidentityprovider.CognitoIdentityProviderClient;
+import software.amazon.awssdk.services.cognitoidentityprovider.model.*;
+import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
+
+import java.security.SecureRandom;
+import java.util.*;
+
+/**
+ * Admin console backend: provision the whole tenant from the UI - shelters, collection points, and
+ * users (named people with a role + tenant claims + approval). ADMIN group only, and everything is
+ * pinned to the calling admin's OWN orgId from the JWT, so one org's admin can never touch another
+ * org's registry or create users in another tenant.
+ *
+ * SECURITY NOTE (tracked): ADMIN-MFA enforcement (a pre-token-generation trigger that withholds the
+ * ADMIN group claim unless TOTP is enrolled - see amplify/auth/resource.ts) is NOT yet implemented.
+ * Until it is, an ADMIN account without MFA can provision. Enforce MFA before production use.
+ */
+public class AdminLambda implements RequestHandler<APIGatewayProxyRequestEvent, APIGatewayProxyResponseEvent> {
+  private static final ObjectMapper JSON = new ObjectMapper();
+  private static final Set<String> ROLES = Set.of("ADMIN", "LEAD", "SHELTER", "VOLUNTEER");
+  private static final SecureRandom RNG = new SecureRandom();
+
+  private final AdminService admin;
+  private final CognitoIdentityProviderClient cog;
+  private final String poolId;
+
+  record ShelterBody(String shelterId, String name, String type, String cityId) {}
+  record PointBody(String pointId, String name, String pointCode, String cityId) {}
+  record UserBody(String email, String role, String shelterId, Integer maxClaims, String password, String cityId) {}
+
+  public AdminLambda(AdminService admin, CognitoIdentityProviderClient cog, String poolId) {
+    this.admin = admin; this.cog = cog; this.poolId = poolId;
+  }
+
+  public AdminLambda() {
+    DynamoDbClient ddb = DynamoDbClient.builder().httpClient(UrlConnectionHttpClient.create()).build();
+    this.admin = new AdminService(ddb, System.getenv("NEEDS_TABLE"),
+        System.getenv("INVENTORY_TABLE"), System.getenv("RUNS_TABLE"));
+    this.cog = CognitoIdentityProviderClient.builder().httpClient(UrlConnectionHttpClient.create()).build();
+    this.poolId = System.getenv("USER_POOL_ID");
+  }
+
+  @Override
+  public APIGatewayProxyResponseEvent handleRequest(APIGatewayProxyRequestEvent req, Context ctx) {
+    try {
+      var claims = Auth.claims(req);
+      Auth.requireGroup(claims, "ADMIN");
+      Auth.requireApproved(claims);
+      String orgId = Auth.orgId(claims);
+      if (orgId == null) throw new ApiError(403, "NO_TENANT", "Admin has no org claim");
+      String adminCity = Auth.cityId(claims);
+
+      String resource = req.getResource() == null ? "" : req.getResource();
+      String method = req.getHttpMethod() == null ? "" : req.getHttpMethod();
+
+      if (resource.endsWith("/admin/shelters")) {
+        if (method.equals("GET")) return Http.json(200, Map.of("shelters", admin.listShelters(orgId)));
+        if (method.equals("POST")) return createShelter(orgId, adminCity, req.getBody());
+      } else if (resource.endsWith("/admin/points")) {
+        if (method.equals("GET")) return Http.json(200, Map.of("points", admin.listPoints(orgId)));
+        if (method.equals("POST")) return createPoint(orgId, adminCity, req.getBody());
+      } else if (resource.endsWith("/admin/users")) {
+        if (method.equals("GET")) return Http.json(200, Map.of("users", listUsers(orgId)));
+        if (method.equals("POST")) return createUser(orgId, adminCity, req.getBody());
+      }
+      return Http.fromError(new ApiError(404, "NOT_FOUND", "Unknown admin route"));
+    } catch (ApiError e) {
+      return Http.fromError(e);
+    } catch (Exception e) {
+      return Http.problem(500, "INTERNAL", "Something went wrong");
+    }
+  }
+
+  private APIGatewayProxyResponseEvent createShelter(String orgId, String adminCity, String body) throws Exception {
+    var b = JSON.readValue(body, ShelterBody.class);
+    if (b == null || blank(b.shelterId()) || blank(b.name()))
+      throw new ApiError(400, "BAD_REQUEST", "shelterId and name required");
+    String type = blank(b.type()) ? "GENERAL" : b.type();
+    admin.createShelter(orgId, city(adminCity, b.cityId()), b.shelterId().trim(), b.name().trim(), type);
+    return Http.json(201, Map.of("shelterId", b.shelterId().trim()));
+  }
+
+  private APIGatewayProxyResponseEvent createPoint(String orgId, String adminCity, String body) throws Exception {
+    var b = JSON.readValue(body, PointBody.class);
+    if (b == null || blank(b.pointId()) || blank(b.name()))
+      throw new ApiError(400, "BAD_REQUEST", "pointId and name required");
+    String code = blank(b.pointCode()) ? b.pointId().trim() : b.pointCode().trim();
+    admin.createPoint(orgId, city(adminCity, b.cityId()), b.pointId().trim(), b.name().trim(), code);
+    return Http.json(201, Map.of("pointId", b.pointId().trim()));
+  }
+
+  private APIGatewayProxyResponseEvent createUser(String orgId, String adminCity, String body) throws Exception {
+    var b = JSON.readValue(body, UserBody.class);
+    if (b == null || blank(b.email()) || b.role() == null || !ROLES.contains(b.role()))
+      throw new ApiError(400, "BAD_REQUEST", "email and a valid role are required");
+    if ("SHELTER".equals(b.role()) && blank(b.shelterId()))
+      throw new ApiError(400, "BAD_REQUEST", "a SHELTER user needs a shelterId binding");
+    String email = b.email().trim();
+    String cityId = city(adminCity, b.cityId());
+    String password = blank(b.password()) ? generatePassword() : b.password();
+    int maxClaims = b.maxClaims() == null ? 3 : Math.max(1, Math.min(20, b.maxClaims()));
+
+    // 1) create (or fail if the email already exists), suppressing Cognito's invite email
+    try {
+      cog.adminCreateUser(r -> r.userPoolId(poolId).username(email).messageAction(MessageActionType.SUPPRESS)
+          .userAttributes(
+              AttributeType.builder().name("email").value(email).build(),
+              AttributeType.builder().name("email_verified").value("true").build()));
+    } catch (UsernameExistsException e) {
+      throw new ApiError(409, "USER_EXISTS", "A user with that email already exists");
+    }
+    // 2) permanent password, 3) group, 4) tenant + approval attributes (admin-only)
+    cog.adminSetUserPassword(r -> r.userPoolId(poolId).username(email).password(password).permanent(true));
+    cog.adminAddUserToGroup(r -> r.userPoolId(poolId).username(email).groupName(b.role()));
+    var attrs = new ArrayList<AttributeType>(List.of(
+        AttributeType.builder().name("custom:orgId").value(orgId).build(),
+        AttributeType.builder().name("custom:cityId").value(cityId).build(),
+        AttributeType.builder().name("custom:status").value("APPROVED").build()));
+    if ("SHELTER".equals(b.role()))
+      attrs.add(AttributeType.builder().name("custom:shelterId").value(b.shelterId().trim()).build());
+    cog.adminUpdateUserAttributes(r -> r.userPoolId(poolId).username(email).userAttributes(attrs));
+
+    // 5) volunteer bookkeeping record (keyed by Cognito sub) so claims can check the claim limit
+    String sub = subOf(email);
+    if ("VOLUNTEER".equals(b.role()) && sub != null) admin.createVolunteerRecord(orgId, sub, maxClaims);
+
+    var out = new LinkedHashMap<String, Object>();
+    out.put("email", email); out.put("role", b.role()); out.put("sub", sub);
+    out.put("tempPassword", password);   // returned once to the admin over HTTPS; never logged
+    return Http.json(201, out);
+  }
+
+  private List<Map<String, Object>> listUsers(String orgId) {
+    var out = new ArrayList<Map<String, Object>>();
+    String token = null;
+    do {
+      final String t = token;
+      var res = cog.listUsers(r -> { r.userPoolId(poolId).limit(60); if (t != null) r.paginationToken(t); });
+      for (var u : res.users()) {
+        Map<String, String> a = new HashMap<>();
+        for (var at : u.attributes()) a.put(at.name(), at.value());
+        if (!orgId.equals(a.get("custom:orgId"))) continue;   // other-tenant users hidden
+        var o = new LinkedHashMap<String, Object>();
+        o.put("email", a.getOrDefault("email", u.username()));
+        o.put("status", a.getOrDefault("custom:status", "-"));
+        o.put("shelterId", a.getOrDefault("custom:shelterId", ""));
+        o.put("enabled", u.enabled());
+        o.put("groups", groupsOf(u.username()));
+        out.add(o);
+      }
+      token = res.paginationToken();
+    } while (token != null);
+    return out;
+  }
+
+  private List<String> groupsOf(String username) {
+    try {
+      return cog.adminListGroupsForUser(r -> r.userPoolId(poolId).username(username))
+          .groups().stream().map(GroupType::groupName).toList();
+    } catch (Exception e) { return List.of(); }
+  }
+
+  private String subOf(String email) {
+    try {
+      return cog.adminGetUser(r -> r.userPoolId(poolId).username(email)).userAttributes().stream()
+          .filter(a -> a.name().equals("sub")).map(AttributeType::value).findFirst().orElse(null);
+    } catch (Exception e) { return null; }
+  }
+
+  private static String city(String adminCity, String bodyCity) {
+    String c = blank(bodyCity) ? adminCity : bodyCity.trim();
+    if (blank(c)) throw new ApiError(400, "BAD_REQUEST", "cityId required (admin has none; pass one)");
+    return c;
+  }
+
+  /** Pool-policy-satisfying random password (upper/lower/digit/symbol), returned to the admin once. */
+  static String generatePassword() {
+    String U = "ABCDEFGHJKLMNPQRSTUVWXYZ", L = "abcdefghijkmnpqrstuvwxyz", D = "23456789", S = "!#$%*?";
+    String all = U + L + D + S;
+    var sb = new StringBuilder();
+    sb.append(U.charAt(RNG.nextInt(U.length()))).append(L.charAt(RNG.nextInt(L.length())))
+      .append(D.charAt(RNG.nextInt(D.length()))).append(S.charAt(RNG.nextInt(S.length())));
+    for (int i = 0; i < 10; i++) sb.append(all.charAt(RNG.nextInt(all.length())));
+    return sb.toString();
+  }
+
+  private static boolean blank(String s) { return s == null || s.isBlank(); }
+}

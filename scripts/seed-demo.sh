@@ -42,7 +42,8 @@ mk_user() { # email group [shelterId]
   echo "  user ready: $email ($group)"
 }
 
-mk_user "shelter-test@example.com" SHELTER "$SHELTER"
+mk_user "admin-test@example.com"    ADMIN
+mk_user "shelter-test@example.com"  SHELTER "$SHELTER"
 mk_user "lead-test@example.com"     LEAD
 mk_user "volunteer-test@example.com" VOLUNTEER
 
@@ -64,9 +65,13 @@ echo "  volunteer VOL# record: $VOL_SUB (org $ORG, maxClaims 3)"
 
 echo
 echo "Demo logins (password: $PASS):"
+echo "  ADMIN      admin-test@example.com     (console: add shelters/points/people)"
 echo "  SHELTER    shelter-test@example.com   (bound to $SHELTER)"
 echo "  LEAD       lead-test@example.com"
 echo "  VOLUNTEER  volunteer-test@example.com"
+echo
+echo "Admin console: sign in as ADMIN to provision more shelters, collection points, and"
+echo "  people (each new person gets a one-time temporary password shown once)."
 echo
 echo "Journey: SHELTER posts a need (copy its needId) -> LEAD creates a bundle at $POINT"
 echo "  -> wait a few seconds for projections -> VOLUNTEER sees the bundle on the board,"

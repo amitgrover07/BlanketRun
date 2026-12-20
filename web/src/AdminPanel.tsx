@@ -1,0 +1,188 @@
+import { useEffect, useState, useCallback } from 'react';
+import { apiFetch } from './api';
+import { UserInfo } from './session';
+import { Card, Msg, errText, listFrom } from './ui';
+
+interface Shelter { shelterId: string; name?: string; type?: string; cityId?: string; }
+interface Point { pointId: string; name?: string; pointCode?: string; cityId?: string; }
+interface AdminUser { email: string; status?: string; shelterId?: string; enabled?: boolean; groups?: string[]; }
+
+const ROLES = ['VOLUNTEER', 'LEAD', 'SHELTER', 'ADMIN'];
+const SHELTER_TYPES = ['GENERAL', 'WOMEN', 'FAMILY', 'CHILDREN', 'MEN'];
+
+export default function AdminPanel({ user }: { user: UserInfo }) {
+  const [shelters, setShelters] = useState<Shelter[]>([]);
+  const [points, setPoints] = useState<Point[]>([]);
+  const [users, setUsers] = useState<AdminUser[]>([]);
+
+  // shelter form
+  const [shId, setShId] = useState('');
+  const [shName, setShName] = useState('');
+  const [shType, setShType] = useState('GENERAL');
+  const [shMsg, setShMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+
+  // point form
+  const [ptId, setPtId] = useState('');
+  const [ptName, setPtName] = useState('');
+  const [ptCode, setPtCode] = useState('');
+  const [ptMsg, setPtMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+
+  // user form
+  const [email, setEmail] = useState('');
+  const [role, setRole] = useState('VOLUNTEER');
+  const [bindShelter, setBindShelter] = useState('');
+  const [maxClaims, setMaxClaims] = useState(3);
+  const [usrMsg, setUsrMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [created, setCreated] = useState<{ email: string; password: string } | null>(null);
+
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const [s, p, u] = await Promise.all([
+        apiFetch('/admin/shelters'), apiFetch('/admin/points'), apiFetch('/admin/users'),
+      ]);
+      setShelters(listFrom<Shelter>(s, 'shelters'));
+      setPoints(listFrom<Point>(p, 'points'));
+      setUsers(listFrom<AdminUser>(u, 'users'));
+    } catch (e) { setUsrMsg({ kind: 'err', text: errText(e) }); }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  async function addShelter(e: React.FormEvent) {
+    e.preventDefault(); setBusy(true); setShMsg(null);
+    try {
+      await apiFetch('/admin/shelters', { method: 'POST', body: { shelterId: shId, name: shName, type: shType } });
+      setShMsg({ kind: 'ok', text: `Shelter ${shId} created.` });
+      setShId(''); setShName(''); await load();
+    } catch (e) { setShMsg({ kind: 'err', text: errText(e) }); }
+    finally { setBusy(false); }
+  }
+
+  async function addPoint(e: React.FormEvent) {
+    e.preventDefault(); setBusy(true); setPtMsg(null);
+    try {
+      await apiFetch('/admin/points', { method: 'POST', body: { pointId: ptId, name: ptName, pointCode: ptCode } });
+      setPtMsg({ kind: 'ok', text: `Collection point ${ptId} created.` });
+      setPtId(''); setPtName(''); setPtCode(''); await load();
+    } catch (e) { setPtMsg({ kind: 'err', text: errText(e) }); }
+    finally { setBusy(false); }
+  }
+
+  async function addUser(e: React.FormEvent) {
+    e.preventDefault(); setBusy(true); setUsrMsg(null); setCreated(null);
+    try {
+      const body: Record<string, unknown> = { email, role };
+      if (role === 'SHELTER') body.shelterId = bindShelter;
+      if (role === 'VOLUNTEER') body.maxClaims = Number(maxClaims);
+      const res = await apiFetch<{ email: string; tempPassword: string }>('/admin/users', { method: 'POST', body });
+      setCreated({ email: res.email, password: res.tempPassword });
+      setUsrMsg({ kind: 'ok', text: `User ${res.email} created as ${role}.` });
+      setEmail(''); await load();
+    } catch (e) { setUsrMsg({ kind: 'err', text: errText(e) }); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <div className="grid">
+      <Card title="Admin console" sub={`Provision your organisation (org ${user.orgId ?? '-'}, city ${user.cityId ?? '-'}). New users are created APPROVED in your org.`}>
+        <div className="tiles">
+          <div className="tile"><div className="n">{shelters.length}</div><div className="l">Shelters</div></div>
+          <div className="tile"><div className="n">{points.length}</div><div className="l">Collection points</div></div>
+          <div className="tile accent"><div className="n">{users.length}</div><div className="l">Users</div></div>
+          <div className="tile"><div className="n">{user.cityId ?? '-'}</div><div className="l">City</div></div>
+        </div>
+        <button className="ghost sm" style={{ marginTop: 12 }} onClick={load}>Refresh all</button>
+      </Card>
+
+      <div className="grid two">
+        <Card title="Add a shelter" sub="A shelter can post needs. Bind SHELTER users to its id.">
+          <form onSubmit={addShelter}>
+            <label>Shelter id</label>
+            <input value={shId} onChange={(e) => setShId(e.target.value)} placeholder="e.g. SH1" />
+            <label>Name</label>
+            <input value={shName} onChange={(e) => setShName(e.target.value)} placeholder="e.g. Night Shelter, Kashmere Gate" />
+            <label>Type</label>
+            <select value={shType} onChange={(e) => setShType(e.target.value)}>{SHELTER_TYPES.map((t) => <option key={t}>{t}</option>)}</select>
+            <button className="row" disabled={busy || !shId || !shName}>Create shelter</button>
+          </form>
+          <Msg m={shMsg} />
+          <table style={{ marginTop: 12 }}>
+            <thead><tr><th>Shelter</th><th>Name</th><th>Type</th></tr></thead>
+            <tbody>
+              {shelters.length === 0 && <tr><td colSpan={3} className="sub">None yet.</td></tr>}
+              {shelters.map((s) => <tr key={s.shelterId}><td className="mono">{s.shelterId}</td><td>{s.name ?? '-'}</td><td>{s.type ?? '-'}</td></tr>)}
+            </tbody>
+          </table>
+        </Card>
+
+        <Card title="Add a collection point" sub="A point is where leads stage supply bundles.">
+          <form onSubmit={addPoint}>
+            <label>Point id</label>
+            <input value={ptId} onChange={(e) => setPtId(e.target.value)} placeholder="e.g. POINT1" />
+            <label>Name</label>
+            <input value={ptName} onChange={(e) => setPtName(e.target.value)} placeholder="e.g. Hub - Connaught Place" />
+            <label>Short code (optional)</label>
+            <input value={ptCode} onChange={(e) => setPtCode(e.target.value)} placeholder="e.g. CP1" />
+            <button className="row" disabled={busy || !ptId || !ptName}>Create point</button>
+          </form>
+          <Msg m={ptMsg} />
+          <table style={{ marginTop: 12 }}>
+            <thead><tr><th>Point</th><th>Name</th><th>Code</th></tr></thead>
+            <tbody>
+              {points.length === 0 && <tr><td colSpan={3} className="sub">None yet.</td></tr>}
+              {points.map((p) => <tr key={p.pointId}><td className="mono">{p.pointId}</td><td>{p.name ?? '-'}</td><td>{p.pointCode ?? '-'}</td></tr>)}
+            </tbody>
+          </table>
+        </Card>
+      </div>
+
+      <Card title="Add a person (user)" sub="Create a named login with a role. Share the one-time password with them; they sign in and change it.">
+        <form onSubmit={addUser} className="grid two">
+          <div>
+            <label>Email</label>
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="person@example.com" />
+            <label>Role</label>
+            <select value={role} onChange={(e) => setRole(e.target.value)}>{ROLES.map((r) => <option key={r}>{r}</option>)}</select>
+          </div>
+          <div>
+            {role === 'SHELTER' && (<>
+              <label>Bind to shelter</label>
+              <select value={bindShelter} onChange={(e) => setBindShelter(e.target.value)}>
+                <option value="">- pick a shelter -</option>
+                {shelters.map((s) => <option key={s.shelterId} value={s.shelterId}>{s.shelterId} - {s.name}</option>)}
+              </select>
+            </>)}
+            {role === 'VOLUNTEER' && (<>
+              <label>Max concurrent claims</label>
+              <input type="number" min={1} max={20} value={maxClaims} onChange={(e) => setMaxClaims(Number(e.target.value))} />
+            </>)}
+            <button className="row good" disabled={busy || !email || (role === 'SHELTER' && !bindShelter)}>Create user</button>
+          </div>
+        </form>
+        <Msg m={usrMsg} />
+        {created && (
+          <div className="msg ok" style={{ marginTop: 10 }}>
+            <b>{created.email}</b> created. One-time password (shown once - copy it now):
+            <div className="mono" style={{ marginTop: 6, fontSize: 14 }}>{created.password}</div>
+          </div>
+        )}
+        <table style={{ marginTop: 14 }}>
+          <thead><tr><th>Email</th><th>Role(s)</th><th>Shelter</th><th>Status</th></tr></thead>
+          <tbody>
+            {users.length === 0 && <tr><td colSpan={4} className="sub">No users yet.</td></tr>}
+            {users.map((u) => (
+              <tr key={u.email}>
+                <td>{u.email}</td>
+                <td>{(u.groups ?? []).join(', ') || '-'}</td>
+                <td className="mono">{u.shelterId || '-'}</td>
+                <td><span className={`pill${u.status === 'APPROVED' ? ' ok' : ' warn'}`}>{u.status ?? '-'}</span></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Card>
+    </div>
+  );
+}

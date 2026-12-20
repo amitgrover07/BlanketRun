@@ -33,11 +33,12 @@ volunteer board. If you don't see something immediately, click **Refresh**.
 Open the app URL (the CloudFront link printed by the deploy). Sign in with the email and
 password for your role. Demo accounts created by `scripts/seed-demo.sh`:
 
-| Role      | Email                        | Sees                                           |
-|-----------|------------------------------|------------------------------------------------|
-| Shelter   | `shelter-test@example.com`   | Post needs, track its own needs                |
-| Lead      | `lead-test@example.com`      | Org-wide open needs, register supply bundles   |
-| Volunteer | `volunteer-test@example.com` | Open needs, available bundles, claim + deliver |
+| Role      | Email                        | Sees                                              |
+|-----------|------------------------------|---------------------------------------------------|
+| Admin     | `admin-test@example.com`     | Admin console: add shelters, points, people       |
+| Shelter   | `shelter-test@example.com`   | Post needs, track its own needs                   |
+| Lead      | `lead-test@example.com`      | Org-wide open needs, register supply bundles      |
+| Volunteer | `volunteer-test@example.com` | Open needs, available bundles, claim + deliver    |
 
 The header always shows **who you are**, your **role**, and your **org**, with a **Sign out**
 button on the right. Every signed-in user lands on a **Dashboard** with summary tiles, then
@@ -48,7 +49,35 @@ their role panel below.
 
 ---
 
-## 3. Shelter - post and track needs
+## 3. Admin - provision the organisation
+
+![Admin console](images/ui-admin.png)
+
+Sign in as an **ADMIN** to reach the **Admin console**. This is where you set up everything
+the other roles depend on - before a shelter can post or a lead can bundle, those registry
+records must exist. Everything you create is pinned to **your own org and city** (taken from
+your sign-in); you cannot touch another org's data.
+
+**Dashboard tiles**: shelters, collection points, and people in your org.
+
+**Add a shelter** - give a shelter id (e.g. `SH2`), a name, and a type (GENERAL / WOMEN /
+FAMILY / CHILDREN / MEN). The shelter can now receive needs posted against it.
+
+**Add a collection point** - give a point id (e.g. `POINT2`), a name, and a short point code.
+Leads can now register bundles at that point.
+
+**Add a person** - give an email, pick a **role** (VOLUNTEER / LEAD / SHELTER / ADMIN), and for
+a SHELTER person bind them to a shelter id; for a VOLUNTEER optionally set **max claims**. On
+success the console shows a **one-time temporary password** - copy it and hand it to the person
+**once**; it is never shown again. They sign in with it and are already APPROVED in your org.
+
+> **Security note.** Admin accounts can create users and grant roles. This build does **not**
+> yet force multi-factor auth on the ADMIN group (a documented deferral), so protect admin
+> credentials carefully and only grant ADMIN to people who need it.
+
+---
+
+## 4. Shelter - post and track needs
 
 ![Shelter screen](images/ui-shelter.png)
 
@@ -79,7 +108,7 @@ Click **Refresh** to pull the latest.
 
 ---
 
-## 4. Lead - match demand to supply
+## 5. Lead - match demand to supply
 
 ![Lead screen](images/ui-lead.png)
 
@@ -98,14 +127,18 @@ size, and quantity - no retyping. Urgency badges make `TONIGHT` needs obvious.
    otherwise set them yourself. Adjust the **Collection point id** and **Quantity** as needed.
 2. Click **Create bundle**. It appears on the volunteer board within a few seconds.
 
-**Confirm pickup** (right card)
+**Step 3 - Confirm pickup** (right card)
 
-When a volunteer has claimed a run and collected the items, paste the **run id** and click
-**Confirm pickup** to move the run from `CLAIMED` to `PICKED_UP`.
+A live table of in-flight runs in your org (newest first), each with a coloured **state** pill
+- no run id to copy. Click a `CLAIMED` run, then click **Confirm pickup** to move it to
+`PICKED_UP` once the volunteer has collected the items. Click **Refresh** to pull the latest.
+
+> Redirecting a run to a different need mid-route is a **volunteer** action (after pickup), not
+> a lead action, so there is no Redirect button here.
 
 ---
 
-## 5. Volunteer - claim and deliver (click, don't copy)
+## 6. Volunteer - claim and deliver (click, don't copy)
 
 ![Volunteer screen](images/ui-volunteer.png)
 
@@ -136,7 +169,7 @@ copy. Click a run to select it, then:
 
 ---
 
-## 6. Try the whole journey in 2 minutes
+## 7. Try the whole journey in 2 minutes
 
 1. **Shelter** signs in, posts a need (BLANKET / ADULT / 10 / TONIGHT). Dashboard "Still
    open" goes up.
@@ -151,7 +184,7 @@ copy. Click a run to select it, then:
 
 ---
 
-## 7. Troubleshooting
+## 8. Troubleshooting
 
 | Symptom | Cause / fix |
 |---|---|
