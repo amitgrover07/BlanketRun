@@ -37,13 +37,14 @@ public class ReconciliationService {
     activePerBundle.forEach((bundle, count) -> { if (count > 1) violations.add(bundle); });
 
     // Pass 1b — PLEDGE arithmetic drift (architecture §6.5): remaining must equal
-    // requested − pledged − received for every open pledge.
+    // max(0, requested − pledged − received) for every pledge (over-receipts clamp at 0).
     for (var p : scanPledges()) {
       int requested = Integer.parseInt(p.get("requested").n());
       int pledged = Integer.parseInt(p.get("pledged").n());
       int received = Integer.parseInt(p.get("received").n());
       int remaining = Integer.parseInt(p.get("remaining").n());
-      if (remaining != requested - pledged - received || pledged < 0 || remaining < 0) {
+      int expectedRemaining = Math.max(0, requested - pledged - received);
+      if (remaining != expectedRemaining || pledged < 0 || remaining < 0) {
         violations.add(p.get("PK").s());   // "PLEDGE#<needId>"
       }
     }

@@ -1,9 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { apiFetch } from './api';
 import { UserInfo, hasGroup } from './session';
-import { Card, StatTile, Msg, errText, fetchOpenNeeds, listFrom, needSla, Need } from './ui';
-
-interface Bundle { bundleId: string; pointId?: string; qtyTotal?: number; }
+import { Card, StatTile, Msg, errText, fetchOpenNeeds, listFrom, needSla, Need, Bundle } from './ui';
 
 /** Role-aware summary. `tick` bump re-loads (panels raise it after writes). */
 export default function Dashboard({ user, tick }: { user: UserInfo; tick: number }) {

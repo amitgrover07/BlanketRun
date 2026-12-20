@@ -11,10 +11,18 @@ export interface Need {
   version?: number; createdAt?: string; updatedAt?: string;
 }
 
-/** A run from GET /runs/mine or GET /runs/{id}. */
+/** An available supply bundle from GET /bundles. */
+export interface Bundle {
+  bundleId: string; pointId?: string; code?: string; itemsSummary?: string; qtyTotal?: number;
+}
+
+/** A run from GET /runs/mine, GET /runs/active, or GET /runs/{id}. */
 export interface Run {
   runId: string; state?: string; bundleId?: string; needId?: string;
   qty?: number; leaseExpiresAt?: string; createdAt?: string; version?: number;
+  needStatus?: string; needItemType?: string; shelterId?: string;
+  needRequested?: number; needRemaining?: number;
+  pointId?: string; bundleCode?: string; itemsSummary?: string;
 }
 
 /** Coloured pill for a run state (green = terminal-good, amber = in-flight, grey = ended). */

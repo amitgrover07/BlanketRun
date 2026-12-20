@@ -122,5 +122,31 @@ class NeedsServiceTest {
     assertEquals("30", need.get("received").n());
     assertNull(need.get("GSI1PK"));                        // removed from org open-needs board
     assertNull(need.get("GSI1SK"));
+    assertEquals("NeedReceived", need.get("lastEvent").s());
+    assertTrue(need.get("lastEventData").s().contains("\"receivedTotal\":30"), need.get("lastEventData").s());
+    assertTrue(need.get("lastEventData").s().contains("\"status\":\"FULFILLED\""), need.get("lastEventData").s());
+    assertTrue(need.get("lastEventData").s().contains("\"orgId\":\"org1\""), need.get("lastEventData").s());
+  }
+
+  @Test void confirmReceiptOnCancelledNeedIs409() {
+    var posted = svc.postNeeds(new PostNeedsCommand("sh1", "org1", "del",
+        List.of(new NeedLine("BLANKET", "ADULT", 10, "48H"))));
+    String needId = posted.get(0).needId();
+    svc.cancelNeed("sh1", needId, 1);
+    var ex = assertThrows(ApiError.class, () -> svc.confirmReceipt("sh1", needId, 5));
+    assertEquals(409, ex.status);
+    assertEquals("NEED_CANCELLED", ex.code);
+  }
+
+  @Test void updateNeedBelowReceivedAutoFulfillsAndDropsGsi1() {
+    var posted = svc.postNeeds(new PostNeedsCommand("sh1", "org1", "del",
+        List.of(new NeedLine("JACKET", "ADULT", 20, "48H"))));
+    String needId = posted.get(0).needId();
+    svc.confirmReceipt("sh1", needId, 12);                 // version -> 2, status OPEN
+    var out = svc.updateNeed(new UpdateNeedCommand("sh1", needId, 10, 2));
+    assertEquals("FULFILLED", out.get(0).status());
+    var need = getNeed("sh1", needId);
+    assertEquals("FULFILLED", need.get("status").s());
+    assertNull(need.get("GSI1PK"));
   }
 }

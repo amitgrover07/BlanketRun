@@ -47,6 +47,7 @@ public class RunQueryService {
     str(out, "createdAt", item);
     str(out, "updatedAt", item);
     num(out, "version", item);
+    RunEnricher.enrich(ddb, table, java.util.List.of(out));
     return out;
   }
 

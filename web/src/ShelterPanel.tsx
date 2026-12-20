@@ -11,6 +11,7 @@ export default function ShelterPanel({ user, onChange }: { user: UserInfo; onCha
   const [urgency, setUrgency] = useState(tonightAllowed ? 'TONIGHT' : '48H');
   const [needs, setNeeds] = useState<Need[]>([]);
   const [recv, setRecv] = useState<Record<string, string>>({}); // per-row receive qty
+  const [editQty, setEditQty] = useState<Record<string, string>>({}); // per-row requested qty edit
   const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -53,6 +54,21 @@ export default function ShelterPanel({ user, onChange }: { user: UserInfo; onCha
       await apiFetch(`/needs/${encodeURIComponent(n.needId)}/receipts`, { method: 'POST', body: { qty } });
       setMsg({ kind: 'ok', text: `Recorded ${qty} received for ${n.itemType}.` });
       setRecv((r) => ({ ...r, [n.needId]: '' }));
+      await refresh(); onChange?.();
+    } catch (e) { setMsg({ kind: 'err', text: errText(e) }); }
+    finally { setBusy(false); }
+  }
+
+  async function updateReq(n: Need) {
+    const newReq = Number(editQty[n.needId]);
+    if (!newReq || newReq < 1 || newReq > 1000) { setMsg({ kind: 'err', text: 'Enter a valid quantity (1-1000).' }); return; }
+    setBusy(true); setMsg(null);
+    try {
+      await apiFetch(`/needs/${encodeURIComponent(n.needId)}`, {
+        method: 'PATCH', body: { action: 'update', version: n.version ?? 1, requested: newReq },
+      });
+      setMsg({ kind: 'ok', text: `Updated ${n.itemType} request to ${newReq}.` });
+      setEditQty((r) => ({ ...r, [n.needId]: '' }));
       await refresh(); onChange?.();
     } catch (e) { setMsg({ kind: 'err', text: errText(e) }); }
     finally { setBusy(false); }
@@ -142,10 +158,14 @@ export default function ShelterPanel({ user, onChange }: { user: UserInfo; onCha
                   <td>
                     {open ? (
                       <div className="row-actions">
-                        <input type="number" min={1} style={{ width: 70 }} placeholder="qty"
+                        <input type="number" min={1} style={{ width: 64 }} placeholder="recv"
                           value={recv[n.needId] ?? ''}
                           onChange={(e) => setRecv((r) => ({ ...r, [n.needId]: e.target.value }))} />
                         <button className="good sm" disabled={busy} onClick={() => receive(n)}>Receive</button>
+                        <input type="number" min={1} max={1000} style={{ width: 64 }} placeholder={String(n.requested ?? 'req')}
+                          value={editQty[n.needId] ?? ''}
+                          onChange={(e) => setEditQty((r) => ({ ...r, [n.needId]: e.target.value }))} />
+                        <button className="ghost sm" disabled={busy} onClick={() => updateReq(n)}>Update qty</button>
                         <button className="ghost sm" disabled={busy} onClick={() => cancel(n)}>Cancel</button>
                       </div>
                     ) : <span className="sub">-</span>}

@@ -46,6 +46,7 @@ public class RunsMineQueryService {
       num(o, "version", item);
       out.add(o);
     }
+    RunEnricher.enrich(ddb, table, out);
     return out;
   }
 

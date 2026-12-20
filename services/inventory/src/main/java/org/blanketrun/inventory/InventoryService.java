@@ -42,12 +42,16 @@ public class InventoryService {
     String now = Instant.now().toString();
 
     var items = new ArrayList<AttributeValue>();
+    var summaryParts = new ArrayList<String>();
     for (BundleLine l : cmd.lines()) {
       items.add(AttributeValue.fromM(Map.of(
           "type", s(l.itemType()), "size", s(l.size()), "qty", n(l.qty()))));
+      String sz = (l.size() == null || l.size().isBlank()) ? "" : " (" + l.size() + ")";
+      summaryParts.add(l.itemType() + sz + " x" + l.qty());
     }
+    String itemsSummary = String.join(", ", summaryParts);
     var payload = new BundleEventPayload(BundleEventPayload.CREATED, bundleId,
-        cmd.orgId(), cmd.pointId(), qtyTotal, 1);
+        cmd.orgId(), cmd.pointId(), qtyTotal, 1, code, itemsSummary);
     // Transactional outbox (architecture §4): event fields ride on the same write.
     ddb.putItem(PutItemRequest.builder().tableName(table).item(Map.ofEntries(
         Map.entry("PK", s("POINT#" + cmd.pointId())), Map.entry("SK", s("BUNDLE#" + bundleId)),
@@ -62,8 +66,13 @@ public class InventoryService {
   }
 
   public List<BundleEventPayload> voidBundle(String pointId, String bundleId, String reason, int expectedVersion) {
+    var cur = ddb.getItem(GetItemRequest.builder().tableName(table)
+        .key(InventoryKeys.bundle(pointId, bundleId)).consistentRead(true).build()).item();
+    if (cur == null || cur.isEmpty()) throw new ApiError(409, "STALE_BUNDLE", "Bundle was modified; reload and retry");
+    String orgId = cur.get("orgId") != null ? cur.get("orgId").s() : null;
+    int qtyTotal = cur.get("qtyTotal") != null ? Integer.parseInt(cur.get("qtyTotal").n()) : 0;
     int newVer = expectedVersion + 1;
-    var pre = new BundleEventPayload(BundleEventPayload.VOIDED, bundleId, null, pointId, 0, newVer);
+    var pre = new BundleEventPayload(BundleEventPayload.VOIDED, bundleId, orgId, pointId, qtyTotal, newVer);
     var updated = applyVersioned(pointId, bundleId, expectedVersion,
         "SET physicalStatus = :v, voidReason = :r, updatedAt = :t, version = version + :one, lastEvent = :le, lastEventData = :led",
         Map.of(":v", s("VOID"), ":r", s(reason), ":t", s(Instant.now().toString()), ":one", n(1),
@@ -74,8 +83,12 @@ public class InventoryService {
   }
 
   public List<BundleEventPayload> adjustBundle(AdjustBundleCommand cmd) {
+    var cur = ddb.getItem(GetItemRequest.builder().tableName(table)
+        .key(InventoryKeys.bundle(cmd.pointId(), cmd.bundleId())).consistentRead(true).build()).item();
+    if (cur == null || cur.isEmpty()) throw new ApiError(409, "STALE_BUNDLE", "Bundle was modified; reload and retry");
+    String orgId = cur.get("orgId") != null ? cur.get("orgId").s() : null;
     int newVer = cmd.expectedVersion() + 1;
-    var pre = new BundleEventPayload(BundleEventPayload.ADJUSTED, cmd.bundleId(), null, cmd.pointId(), cmd.newQtyTotal(), newVer);
+    var pre = new BundleEventPayload(BundleEventPayload.ADJUSTED, cmd.bundleId(), orgId, cmd.pointId(), cmd.newQtyTotal(), newVer);
     var updated = applyVersioned(cmd.pointId(), cmd.bundleId(), cmd.expectedVersion(),
         "SET qtyTotal = :q, updatedAt = :t, version = version + :one, lastEvent = :le, lastEventData = :led",
         Map.of(":q", n(cmd.newQtyTotal()), ":t", s(Instant.now().toString()), ":one", n(1),

@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { apiFetch } from './api';
 import { UserInfo } from './session';
-import { Card, Msg, errText, ITEM_TYPES, UrgencyBadge, SlaBadge, needSla, remainingOf, isPartial, StatePill, fetchOpenNeeds, listFrom, Need, Run } from './ui';
+import { Card, Msg, errText, ITEM_TYPES, UrgencyBadge, SlaBadge, needSla, remainingOf, isPartial, StatePill, fetchOpenNeeds, listFrom, Need, Run, Bundle } from './ui';
 
 export default function LeadPanel({ user, onChange }: { user: UserInfo; onChange?: () => void }) {
   // --- register a supply bundle ---
@@ -11,8 +11,9 @@ export default function LeadPanel({ user, onChange }: { user: UserInfo; onChange
   const [qty, setQty] = useState(20);
   const [bundleMsg, setBundleMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
-  // --- org-wide open needs (sorted by urgency, then time) ---
+  // --- org-wide open needs (sorted by urgency, then time) & available bundles ---
   const [needs, setNeeds] = useState<Need[]>([]);
+  const [bundles, setBundles] = useState<Bundle[]>([]);
   const [fromNeedId, setFromNeedId] = useState('');
   const [needsMsg, setNeedsMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
@@ -25,9 +26,10 @@ export default function LeadPanel({ user, onChange }: { user: UserInfo; onChange
   const load = useCallback(async () => {
     setNeedsMsg(null);
     try {
-      const [n, r] = await Promise.all([fetchOpenNeeds(), apiFetch('/runs/active')]);
+      const [n, r, b] = await Promise.all([fetchOpenNeeds(), apiFetch('/runs/active'), apiFetch('/bundles')]);
       setNeeds(n);
       setRuns(listFrom<Run>(r, 'runs'));
+      setBundles(listFrom<Bundle>(b, 'bundles'));
     } catch (e) { setNeedsMsg({ kind: 'err', text: errText(e) }); }
   }, []);
 
@@ -53,9 +55,10 @@ export default function LeadPanel({ user, onChange }: { user: UserInfo; onChange
         method: 'POST',
         body: { pointId, lines: [{ itemType, size, qty: Number(qty) }] },
       });
-      setBundleMsg({ kind: 'ok', text: `Bundle created: ${res.bundleId} - appears on the volunteer board once the projection catches up (a few seconds).` });
+      setBundleMsg({ kind: 'ok', text: `Bundle created: ${res.bundleId} - appears on the available board once projection catches up (~2s).` });
       setFromNeedId('');
-      onChange?.();
+      await load(); onChange?.();
+      setTimeout(() => { load(); onChange?.(); }, 2500);
     } catch (e) { setBundleMsg({ kind: 'err', text: errText(e) }); }
     finally { setBusy(false); }
   }
@@ -125,23 +128,51 @@ export default function LeadPanel({ user, onChange }: { user: UserInfo; onChange
         <Msg m={bundleMsg} />
       </Card>
 
-      <Card title="Step 3 - Confirm pickup" sub="In-flight runs in your org. Click a CLAIMED run, then confirm the volunteer has picked up the bundle.">
+      <Card title="Available bundles at collection points" sub="Unclaimed supply currently ready for volunteer pickup.">
         <button className="ghost sm" onClick={load}>Refresh</button>
         <table style={{ marginTop: 12 }}>
-          <thead><tr><th></th><th>State</th><th>Need</th><th>Bundle</th><th>Qty</th></tr></thead>
+          <thead><tr><th>Point</th><th>Code</th><th>Items</th><th>Qty</th><th>Bundle</th></tr></thead>
           <tbody>
-            {runs.length === 0 && <tr><td colSpan={5} className="sub">No in-flight runs. They appear after a volunteer claims.</td></tr>}
-            {runs.map((r) => (
-              <tr key={r.runId} className={`pick${r.runId === runId ? ' sel' : ''}`} onClick={() => setRunId(r.runId)}>
-                <td><span className="radio" /></td>
-                <td><StatePill s={r.state} /></td>
-                <td className="mono">{r.needId ?? '-'}</td>
-                <td className="mono">{r.bundleId ?? '-'}</td>
-                <td>{r.qty ?? '-'}</td>
+            {bundles.length === 0 && <tr><td colSpan={5} className="sub">No available bundles at collection points right now.</td></tr>}
+            {bundles.map((b) => (
+              <tr key={b.bundleId}>
+                <td>{b.pointId ?? '-'}</td>
+                <td className="mono">{b.code ?? '-'}</td>
+                <td>{b.itemsSummary ?? '-'}</td>
+                <td>{b.qtyTotal ?? '-'}</td>
+                <td className="mono">{b.bundleId}</td>
               </tr>
             ))}
           </tbody>
         </table>
+      </Card>
+
+      <Card title="Step 3 - Confirm pickup" sub="In-flight runs in your org. Click a CLAIMED run, then confirm the volunteer has picked up the bundle.">
+        <button className="ghost sm" onClick={load}>Refresh</button>
+        <table style={{ marginTop: 12 }}>
+          <thead><tr><th></th><th>State</th><th>Shelter / Need</th><th>Need Status</th><th>Point / Bundle</th><th>Qty</th></tr></thead>
+          <tbody>
+            {runs.length === 0 && <tr><td colSpan={6} className="sub">No in-flight runs. They appear after a volunteer claims.</td></tr>}
+            {runs.map((r) => {
+              const needClosed = r.needStatus === 'CANCELLED' || r.needStatus === 'FULFILLED';
+              return (
+              <tr key={r.runId} className={`pick${r.runId === runId ? ' sel' : ''}`} onClick={() => setRunId(r.runId)}>
+                <td><span className="radio" /></td>
+                <td><StatePill s={r.state} /></td>
+                <td>{r.needItemType ? `${r.needItemType} (${r.shelterId ?? '-'})` : <span className="mono">{r.needId ?? '-'}</span>}</td>
+                <td><span className={`pill${needClosed ? ' warn' : ' ok'}`}>{r.needStatus ?? 'OPEN'}</span></td>
+                <td>{r.pointId ? `${r.pointId}${r.bundleCode ? ` · ${r.bundleCode}` : ''}` : <span className="mono">{r.bundleId ?? '-'}</span>}</td>
+                <td>{r.qty ?? '-'}</td>
+              </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {selRun && (selRun.needStatus === 'CANCELLED' || selRun.needStatus === 'FULFILLED') && (
+          <div className="msg err" style={{ marginTop: 10 }}>
+            Heads up: target need is <b>{selRun.needStatus}</b>. Have the volunteer release or redirect this run.
+          </div>
+        )}
         <div className="row-actions" style={{ marginTop: 10 }}>
           <span className="sub">Selected: {selRun ? <><span className="mono">{selRun.runId}</span> <StatePill s={selRun.state} /></> : 'none - pick a run above'}</span>
         </div>

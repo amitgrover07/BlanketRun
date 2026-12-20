@@ -54,7 +54,7 @@ public class NeedsService {
     for (NeedLine line : cmd.lines()) {
       String needId = "need_" + Ulid.next();
       var payload = new NeedEventPayload(NeedEventPayload.POSTED, needId, cmd.shelterId(), cmd.orgId(),
-          line.itemType(), line.requested(), 0, 1);
+          line.itemType(), line.requested(), 0, 1, 0, "OPEN");
       // Transactional outbox: the event fields ride on the same write that changes state (architecture §4).
       ddb.putItem(PutItemRequest.builder().tableName(table).item(Map.ofEntries(
           Map.entry("PK", s("SHELTER#" + cmd.shelterId())), Map.entry("SK", s("NEED#" + needId)),
@@ -77,84 +77,124 @@ public class NeedsService {
   }
 
   public List<NeedEventPayload> updateNeed(UpdateNeedCommand cmd) {
+    var cur = ddb.getItem(GetItemRequest.builder().tableName(table)
+        .key(NeedsKeys.need(cmd.shelterId(), cmd.needId())).consistentRead(true).build()).item();
+    if (cur == null || cur.isEmpty()) throw new ApiError(409, "STALE_NEED", "Need was modified; reload and retry");
+    String status = cur.get("status") != null ? cur.get("status").s() : "OPEN";
+    if ("CANCELLED".equals(status))
+      throw new ApiError(409, "NEED_CANCELLED", "Cancelled need cannot be modified");
+    String orgId = cur.get("orgId") != null ? cur.get("orgId").s() : null;
+    String cityId = cur.get("cityId") != null ? cur.get("cityId").s() : null;
+    String itemType = cur.get("itemType") != null ? cur.get("itemType").s() : null;
+    String urgency = cur.get("urgency") != null ? cur.get("urgency").s() : "WEEK";
+    String createdAt = cur.get("createdAt") != null ? cur.get("createdAt").s() : Instant.now().toString();
+    int received = cur.get("received") != null ? Integer.parseInt(cur.get("received").n()) : 0;
+
     int newVer = cmd.expectedVersion() + 1;
+    String newStatus = cmd.requested() <= received ? "FULFILLED" : "OPEN";
     var pre = new NeedEventPayload(NeedEventPayload.CHANGED, cmd.needId(), cmd.shelterId(),
-        null, null, cmd.requested(), 0, newVer);
+        orgId, itemType, cmd.requested(), 0, newVer, received, newStatus);
+    var vals = new HashMap<String, AttributeValue>(Map.of(
+        ":r", n(cmd.requested()), ":ns", s(newStatus), ":cancelled", s("CANCELLED"),
+        ":t", s(Instant.now().toString()), ":one", n(1),
+        ":le", s(NeedEventPayload.CHANGED), ":led", s(EventJson.data(pre))));
+    String expr;
+    if ("FULFILLED".equals(newStatus)) {
+      expr = "SET requested = :r, #s = :ns, updatedAt = :t, version = version + :one, lastEvent = :le, lastEventData = :led "
+          + "REMOVE GSI1PK, GSI1SK";
+    } else if (orgId != null && cityId != null) {
+      vals.put(":gpk", s(openGsiPk(orgId, cityId)));
+      vals.put(":gsk", s(urgencyRank(urgency) + "#" + createdAt + "#" + cmd.needId()));
+      expr = "SET requested = :r, #s = :ns, GSI1PK = :gpk, GSI1SK = :gsk, updatedAt = :t, "
+          + "version = version + :one, lastEvent = :le, lastEventData = :led";
+    } else {
+      expr = "SET requested = :r, #s = :ns, updatedAt = :t, version = version + :one, lastEvent = :le, lastEventData = :led";
+    }
     var updated = applyVersioned(cmd.shelterId(), cmd.needId(), cmd.expectedVersion(),
-        "SET requested = :r, updatedAt = :t, version = version + :one, lastEvent = :le, lastEventData = :led",
-        Map.of(":r", n(cmd.requested()), ":t", s(Instant.now().toString()), ":one", n(1),
-            ":le", s(NeedEventPayload.CHANGED), ":led", s(EventJson.data(pre))), Map.of());
+        expr, "version = :v AND #s <> :cancelled", vals, Map.of("#s", "status"));
     return List.of(new NeedEventPayload(NeedEventPayload.CHANGED, cmd.needId(),
         cmd.shelterId(), updated.get("orgId").s(), updated.get("itemType").s(), cmd.requested(), 0,
-        Integer.parseInt(updated.get("version").n())));
+        Integer.parseInt(updated.get("version").n()), received, newStatus));
   }
 
   public List<NeedEventPayload> cancelNeed(String shelterId, String needId, int expectedVersion) {
+    var cur = ddb.getItem(GetItemRequest.builder().tableName(table)
+        .key(NeedsKeys.need(shelterId, needId)).consistentRead(true).build()).item();
+    if (cur == null || cur.isEmpty()) throw new ApiError(409, "STALE_NEED", "Need was modified; reload and retry");
+    String orgId = cur.get("orgId") != null ? cur.get("orgId").s() : null;
+    String itemType = cur.get("itemType") != null ? cur.get("itemType").s() : null;
     int newVer = expectedVersion + 1;
-    var pre = new NeedEventPayload(NeedEventPayload.CANCELLED, needId, shelterId, null, null, 0, 0, newVer);
+    var pre = new NeedEventPayload(NeedEventPayload.CANCELLED, needId, shelterId, orgId, itemType, 0, 0, newVer, null, "CANCELLED");
     var updated = applyVersioned(shelterId, needId, expectedVersion,
         "SET #s = :c, updatedAt = :t, version = version + :one, lastEvent = :le, lastEventData = :led "
             + "REMOVE GSI1PK, GSI1SK",  // drop it off the open-needs board
+        "version = :v",
         Map.of(":c", s("CANCELLED"), ":t", s(Instant.now().toString()), ":one", n(1),
             ":le", s(NeedEventPayload.CANCELLED), ":led", s(EventJson.data(pre))),
         Map.of("#s", "status"));
     return List.of(new NeedEventPayload(NeedEventPayload.CANCELLED, needId,
         shelterId, updated.get("orgId").s(), updated.get("itemType").s(), 0, 0,
-        Integer.parseInt(updated.get("version").n())));
+        Integer.parseInt(updated.get("version").n()), null, "CANCELLED"));
   }
 
-  // Receipts are additive and concurrent (several volunteers may deliver to one need), so this is
-  // NOT optimistic-locked on a guessed version. Transactional-outbox emission for receipts is
-  // deferred: it needs per-EVENT idempotency (a unique receipt eventId the projector dedupes on),
-  // not the monotonic item-version guard used by the other projections. Tracked in BUILD_LOG.
+  // Receipts are additive and concurrent (several volunteers or walk-ins may deliver to one need).
+  // Optimistic CAS on `version` lets us emit the NeedReceived transactional outbox (with cumulative
+  // receivedTotal and resulting status) atomically on the same UpdateItem so EventBridge ->
+  // RunsProjector keeps PLEDGE# in sync even under out-of-order or concurrent deliveries.
   public List<NeedEventPayload> confirmReceipt(String shelterId, String needId, int qty) {
-    var res = ddb.updateItem(UpdateItemRequest.builder().tableName(table)
-        .key(NeedsKeys.need(shelterId, needId))
-        .updateExpression("SET received = received + :q, updatedAt = :t, version = version + :one")
-        .conditionExpression("attribute_exists(PK)")
-        .expressionAttributeValues(Map.of(":q", n(qty), ":t", s(Instant.now().toString()), ":one", n(1)))
-        .returnValues(ReturnValue.ALL_NEW).build()).attributes();
+    for (int attempt = 0; attempt < 6; attempt++) {
+      var cur = ddb.getItem(GetItemRequest.builder().tableName(table)
+          .key(NeedsKeys.need(shelterId, needId)).consistentRead(true).build()).item();
+      if (cur == null || cur.isEmpty())
+        throw new ApiError(404, "UNKNOWN_NEED", "No such need for this shelter");
+      String status = cur.get("status") != null ? cur.get("status").s() : "OPEN";
+      if ("CANCELLED".equals(status))
+        throw new ApiError(409, "NEED_CANCELLED", "Cannot record receipt on a cancelled need");
 
-    int received = Integer.parseInt(res.get("received").n());
-    int requested = Integer.parseInt(res.get("requested").n());
-    String status = res.get("status") != null ? res.get("status").s() : "OPEN";
-    int version = Integer.parseInt(res.get("version").n());
+      int oldRecv = cur.get("received") != null ? Integer.parseInt(cur.get("received").n()) : 0;
+      int requested = Integer.parseInt(cur.get("requested").n());
+      int oldVer = cur.get("version") != null ? Integer.parseInt(cur.get("version").n()) : 1;
+      String orgId = cur.get("orgId").s();
+      String itemType = cur.get("itemType").s();
 
-    // When cumulative receipts meet or exceed the request, the need is fulfilled: flip it to
-    // FULFILLED and drop it off the org-wide open-needs board (GSI1), exactly as a cancel does, so a
-    // met need stops showing to leads/volunteers. A still-partial receipt leaves it OPEN and on the
-    // board - the remaining = requested - received is then shown in the UI. The flip is guarded on
-    // status = OPEN so two concurrent receipts that both cross the threshold only fulfill once.
-    if (received >= requested && "OPEN".equals(status)) {
+      int newRecv = oldRecv + qty;
+      int newVer = oldVer + 1;
+      String newStatus = newRecv >= requested ? "FULFILLED" : status;
+      var payload = new NeedEventPayload(NeedEventPayload.RECEIVED, needId, shelterId, orgId,
+          itemType, requested, qty, newVer, newRecv, newStatus);
+      String expr = "SET received = :nr, #s = :ns, updatedAt = :t, version = :nv, lastEvent = :le, lastEventData = :led"
+          + ("FULFILLED".equals(newStatus) ? " REMOVE GSI1PK, GSI1SK" : "");
       try {
-        var done = ddb.updateItem(UpdateItemRequest.builder().tableName(table)
+        ddb.updateItem(UpdateItemRequest.builder().tableName(table)
             .key(NeedsKeys.need(shelterId, needId))
-            .updateExpression("SET #s = :f, updatedAt = :t, version = version + :one REMOVE GSI1PK, GSI1SK")
-            .conditionExpression("#s = :open")
+            .updateExpression(expr)
+            .conditionExpression("version = :ov AND #s <> :cancelled")
             .expressionAttributeNames(Map.of("#s", "status"))
-            .expressionAttributeValues(Map.of(":f", s("FULFILLED"), ":open", s("OPEN"),
-                ":t", s(Instant.now().toString()), ":one", n(1)))
-            .returnValues(ReturnValue.ALL_NEW).build()).attributes();
-        version = Integer.parseInt(done.get("version").n());
-      } catch (ConditionalCheckFailedException alreadyFulfilled) {
-        // A concurrent receipt fulfilled it first; the need is already off the board. Not an error.
+            .expressionAttributeValues(Map.ofEntries(
+                Map.entry(":nr", n(newRecv)), Map.entry(":ns", s(newStatus)),
+                Map.entry(":t", s(Instant.now().toString())), Map.entry(":nv", n(newVer)),
+                Map.entry(":ov", n(oldVer)), Map.entry(":cancelled", s("CANCELLED")),
+                Map.entry(":le", s(NeedEventPayload.RECEIVED)),
+                Map.entry(":led", s(EventJson.data(payload)))))
+            .build());
+        return List.of(payload);
+      } catch (ConditionalCheckFailedException race) {
+        // Concurrent update changed version/status -> retry with fresh read
       }
     }
-
-    return List.of(new NeedEventPayload(NeedEventPayload.RECEIVED, needId,
-        shelterId, res.get("orgId").s(), res.get("itemType").s(), 0, qty, version));
+    throw new ApiError(409, "STALE_NEED", "Need was modified concurrently; reload and retry");
   }
 
   /** Optimistic-locked update; 409 STALE_NEED on version mismatch. Returns the new item image. */
   private Map<String, AttributeValue> applyVersioned(String shelterId, String needId, int expectedVersion,
-      String setExpr, Map<String, AttributeValue> values, Map<String, String> names) {
+      String setExpr, String condExpr, Map<String, AttributeValue> values, Map<String, String> names) {
     var vals = new HashMap<>(values);
     vals.put(":v", n(expectedVersion));
     try {
       return ddb.updateItem(UpdateItemRequest.builder().tableName(table)
           .key(NeedsKeys.need(shelterId, needId))
           .updateExpression(setExpr)
-          .conditionExpression("version = :v")
+          .conditionExpression(condExpr)
           .expressionAttributeValues(vals)
           .expressionAttributeNames(names.isEmpty() ? null : names)
           .returnValues(ReturnValue.ALL_NEW).build()).attributes();

@@ -37,6 +37,8 @@ public class BundleBoardQueryService {
       var o = new LinkedHashMap<String, Object>();
       o.put("bundleId", item.get("PK").s().substring("ALLOC#".length()));
       str(o, "pointId", item);
+      str(o, "code", item);
+      str(o, "itemsSummary", item);
       num(o, "qtyTotal", item);
       out.add(o);
     }

@@ -46,6 +46,7 @@ public class RunsActiveQueryService {
       out.add(o);
     }
     out.sort((a, b) -> String.valueOf(b.get("createdAt")).compareTo(String.valueOf(a.get("createdAt"))));
+    RunEnricher.enrich(ddb, table, out);
     return out;
   }
 

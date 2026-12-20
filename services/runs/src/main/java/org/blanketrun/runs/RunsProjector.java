@@ -60,15 +60,18 @@ public class RunsProjector {
   }
 
   private void bundleCreated(BundleEventPayload e) {
+    var item = new HashMap<String, AttributeValue>(Map.ofEntries(
+        Map.entry("PK", s("ALLOC#" + e.bundleId())), Map.entry("SK", s("META")),
+        Map.entry("status", s("AVAILABLE")), Map.entry("orgId", s(e.orgId())),
+        Map.entry("pointId", s(e.pointId())), Map.entry("qtyTotal", n(e.qtyTotal())),
+        // Sparse GSI3 = available-bundles board (per org). Present only while AVAILABLE; the claim
+        // transaction REMOVEs these keys and expire/release re-adds them.
+        Map.entry("GSI3PK", s("AVAIL#" + e.orgId())), Map.entry("GSI3SK", s(e.bundleId())),
+        Map.entry("version", n(1)), Map.entry("bundleVersion", n(e.version()))));
+    if (e.code() != null && !e.code().isBlank()) item.put("code", s(e.code()));
+    if (e.itemsSummary() != null && !e.itemsSummary().isBlank()) item.put("itemsSummary", s(e.itemsSummary()));
     try {
-      ddb.putItem(PutItemRequest.builder().tableName(table).item(Map.ofEntries(
-          Map.entry("PK", s("ALLOC#" + e.bundleId())), Map.entry("SK", s("META")),
-          Map.entry("status", s("AVAILABLE")), Map.entry("orgId", s(e.orgId())),
-          Map.entry("pointId", s(e.pointId())), Map.entry("qtyTotal", n(e.qtyTotal())),
-          // Sparse GSI3 = available-bundles board (per org). Present only while AVAILABLE; the claim
-          // transaction REMOVEs these keys and expire/release re-adds them.
-          Map.entry("GSI3PK", s("AVAIL#" + e.orgId())), Map.entry("GSI3SK", s(e.bundleId())),
-          Map.entry("version", n(1)), Map.entry("bundleVersion", n(e.version()))))
+      ddb.putItem(PutItemRequest.builder().tableName(table).item(item)
           .conditionExpression("attribute_not_exists(PK)").build());
     } catch (ConditionalCheckFailedException idempotent) { /* already projected */ }
   }
@@ -112,35 +115,51 @@ public class RunsProjector {
     if (cur == null || cur.isEmpty()) return;
     int pledged = Integer.parseInt(cur.get("pledged").n());
     int received = Integer.parseInt(cur.get("received").n());
-    int remaining = e.requested() - pledged - received;
+    String curStatus = cur.get("status") != null ? cur.get("status").s() : "OPEN";
+    int remaining = Math.max(0, e.requested() - pledged - received);
+    String newStatus = "CANCELLED".equals(curStatus)
+        ? "CANCELLED"
+        : (("FULFILLED".equals(e.status()) || e.requested() <= received) ? "FULFILLED" : "OPEN");
     guardedUpdate(e,
-        "SET requested = :r, remaining = :rem, needVersion = :v",
-        Map.of(":r", n(e.requested()), ":rem", n(remaining)), Map.of());
+        "SET requested = :r, remaining = :rem, #s = :ns, needVersion = :v",
+        Map.of(":r", n(e.requested()), ":rem", n(remaining), ":ns", s(newStatus)),
+        Map.of("#s", "status"));
   }
 
   private void received(NeedEventPayload e) {
     // A receipt converts pledged (in-transit) items into received; only the unpledged (walk-in)
-    // portion reduces the unmet `remaining`. Keeps remaining = requested - pledged - received exact.
-    // Compare-and-set on the read values (TOCTOU-safe) with an idempotency check on needVersion;
-    // retry on a concurrent change, drop (no-op) if the event was already applied.
-    for (int attempt = 0; attempt < 4; attempt++) {
+    // portion reduces the unmet `remaining`. Keeps remaining = max(0, requested - pledged - received)
+    // exact. Uses cumulative `receivedTotal` when available (order-independent under EventBridge
+    // reordering) and falls back to `receivedDelta` for legacy callers.
+    for (int attempt = 0; attempt < 6; attempt++) {
       var cur = ddb.getItem(GetItemRequest.builder().tableName(table)
           .key(RunsKeys.pledge(e.needId())).consistentRead(true).build()).item();
       if (cur == null || cur.isEmpty()) return;
+      int requested = cur.get("requested") != null ? Integer.parseInt(cur.get("requested").n()) : 0;
       int pledged = Integer.parseInt(cur.get("pledged").n());
       int received = Integer.parseInt(cur.get("received").n());
       int remaining = Integer.parseInt(cur.get("remaining").n());
+      String curStatus = cur.get("status") != null ? cur.get("status").s() : "OPEN";
       var nvAttr = cur.get("needVersion");
       if (nvAttr != null && Integer.parseInt(nvAttr.n()) >= e.version()) return;  // already applied
-      int d = e.receivedDelta();
+
+      int d = e.receivedTotal() != null ? Math.max(0, e.receivedTotal() - received) : e.receivedDelta();
       int consumed = Math.min(d, pledged);
+      int newPledged = pledged - consumed;
+      int newReceived = received + d;
+      int newRemaining = Math.max(0, requested - newPledged - newReceived);
+      String newStatus = "CANCELLED".equals(curStatus)
+          ? "CANCELLED"
+          : (("FULFILLED".equals(e.status()) || newReceived >= requested) ? "FULFILLED" : curStatus);
       try {
         ddb.updateItem(UpdateItemRequest.builder().tableName(table).key(RunsKeys.pledge(e.needId()))
-            .updateExpression("SET pledged = :p, received = :rc, remaining = :rem, needVersion = :v")
+            .updateExpression("SET pledged = :p, received = :rc, remaining = :rem, #s = :ns, needVersion = :v")
             .conditionExpression("attribute_exists(PK) AND pledged = :op AND received = :orc AND remaining = :orem")
+            .expressionAttributeNames(Map.of("#s", "status"))
             .expressionAttributeValues(Map.ofEntries(
-                Map.entry(":p", n(pledged - consumed)), Map.entry(":rc", n(received + d)),
-                Map.entry(":rem", n(remaining - (d - consumed))), Map.entry(":v", n(e.version())),
+                Map.entry(":p", n(newPledged)), Map.entry(":rc", n(newReceived)),
+                Map.entry(":rem", n(newRemaining)), Map.entry(":ns", s(newStatus)),
+                Map.entry(":v", n(e.version())),
                 Map.entry(":op", n(pledged)), Map.entry(":orc", n(received)), Map.entry(":orem", n(remaining))))
             .build());
         return;  // applied

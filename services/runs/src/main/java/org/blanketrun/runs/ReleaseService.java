@@ -24,38 +24,48 @@ public class ReleaseService {
     int qty = Integer.parseInt(run.get("qty").n());
     String data = EventJson.data(Map.of("runId", runId, "bundleId", bundleId, "needId", needId));
 
-    var tx = TransactWriteItemsRequest.builder().transactItems(
-      TransactWriteItem.builder().update(Update.builder().tableName(table)
-        .key(RunsKeys.run(runId))
-        .updateExpression("SET #st = :rel, version = version + :one, updatedAt = :now, lastEvent = :le, lastEventData = :led")
-        .conditionExpression("#st = :claimed")
-        .expressionAttributeNames(Map.of("#st", "state"))
-        .expressionAttributeValues(Map.of(":rel", s("RELEASED"), ":claimed", s("CLAIMED"),
-            ":one", n(1), ":now", s(java.time.Instant.now().toString()), ":le", s("RunReleased"), ":led", s(data)))
-        .build()).build(),
-      TransactWriteItem.builder().update(Update.builder().tableName(table)
-        .key(RunsKeys.alloc(bundleId))
-        // Back to AVAILABLE -> restore the sparse GSI3 board keys that the claim removed.
-        .updateExpression("SET #s = :available, GSI3PK = :g3, GSI3SK = :b REMOVE runId")
-        .conditionExpression("runId = :runId")
-        .expressionAttributeNames(Map.of("#s", "status"))
-        .expressionAttributeValues(Map.of(":available", s("AVAILABLE"), ":runId", s(runId),
-            ":g3", s("AVAIL#" + orgId), ":b", s(bundleId)))
-        .build()).build(),
-      TransactWriteItem.builder().update(Update.builder().tableName(table)
-        .key(RunsKeys.pledge(needId))
-        .updateExpression("SET pledged = pledged - :q, remaining = remaining + :q")
-        .conditionExpression("pledged >= :q")   // never drive pledged negative
-        .expressionAttributeValues(Map.of(":q", n(qty)))
-        .build()).build(),
-      TransactWriteItem.builder().update(Update.builder().tableName(table)
-        .key(RunsKeys.vol(volId))
-        .updateExpression("SET activeClaims = activeClaims - :one")
-        .expressionAttributeValues(Map.of(":one", n(1)))
-        .build()).build()
-    ).build();
+    for (int attempt = 0; attempt < PledgeRelease.MAX_CAS_RETRIES; attempt++) {
+      var items = new java.util.ArrayList<TransactWriteItem>();
+      items.add(TransactWriteItem.builder().update(Update.builder().tableName(table)
+          .key(RunsKeys.run(runId))
+          .updateExpression("SET #st = :rel, version = version + :one, updatedAt = :now, lastEvent = :le, lastEventData = :led")
+          .conditionExpression("#st = :claimed")
+          .expressionAttributeNames(Map.of("#st", "state"))
+          .expressionAttributeValues(Map.of(":rel", s("RELEASED"), ":claimed", s("CLAIMED"),
+              ":one", n(1), ":now", s(java.time.Instant.now().toString()), ":le", s("RunReleased"), ":led", s(data)))
+          .build()).build());
+      items.add(TransactWriteItem.builder().update(Update.builder().tableName(table)
+          .key(RunsKeys.alloc(bundleId))
+          // Back to AVAILABLE -> restore the sparse GSI3 board keys that the claim removed.
+          .updateExpression("SET #s = :available, GSI3PK = :g3, GSI3SK = :b REMOVE runId")
+          .conditionExpression("runId = :runId")
+          .expressionAttributeNames(Map.of("#s", "status"))
+          .expressionAttributeValues(Map.of(":available", s("AVAILABLE"), ":runId", s(runId),
+              ":g3", s("AVAIL#" + orgId), ":b", s(bundleId)))
+          .build()).build());
+      var pledgeUpdate = PledgeRelease.buildReleaseUpdate(ddb, table, needId, qty);
+      int pledgeIdx = -1;
+      if (pledgeUpdate != null) {
+        pledgeIdx = items.size();
+        items.add(pledgeUpdate);
+      }
+      items.add(TransactWriteItem.builder().update(Update.builder().tableName(table)
+          .key(RunsKeys.vol(volId))
+          .updateExpression("SET activeClaims = activeClaims - :one")
+          .conditionExpression("activeClaims >= :one")
+          .expressionAttributeValues(Map.of(":one", n(1)))
+          .build()).build());
 
-    try { ddb.transactWriteItems(tx); }
-    catch (TransactionCanceledException e) { throw new ApiError(409, "NOT_RELEASABLE", "Run is not in CLAIMED state"); }
+      try {
+        ddb.transactWriteItems(TransactWriteItemsRequest.builder().transactItems(items).build());
+        return;
+      } catch (TransactionCanceledException e) {
+        if (pledgeIdx >= 0 && PledgeRelease.isOnlyItemConditionalFailure(e, pledgeIdx)) {
+          continue;   // concurrent PLEDGE update (e.g. receipt) -> re-read PLEDGE and retry
+        }
+        throw new ApiError(409, "NOT_RELEASABLE", "Run is not in CLAIMED state");
+      }
+    }
+    throw new ApiError(409, "NOT_RELEASABLE", "Concurrent pledge update; please retry release");
   }
 }

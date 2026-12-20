@@ -24,9 +24,9 @@ public class RedirectService {
     if (run == null || run.isEmpty()) throw new ApiError(404, "RUN_NOT_FOUND", "Run not found");
 
     String state = run.get("state").s();
-    // Redirect only after pickup (PRD §14.2: PICKED_UP -> REDIRECTED); redirecting a CLAIMED run
-    // would let CLAIMED -> REDIRECTED -> DELIVERED bypass the physical pickup.
-    if (!"PICKED_UP".equals(state))
+    // Redirect only after pickup (PICKED_UP or an already REDIRECTED run whose 2nd target also changed);
+    // redirecting a CLAIMED run would let CLAIMED -> REDIRECTED -> DELIVERED bypass physical pickup.
+    if (!"PICKED_UP".equals(state) && !"REDIRECTED".equals(state))
       throw new ApiError(409, "RUN_NOT_REDIRECTABLE", "Run must be picked up before redirecting");
 
     String volunteerId = run.get("volunteerId").s();
@@ -36,51 +36,58 @@ public class RedirectService {
       throw new ApiError(403, "FORBIDDEN", "Not your run");
 
     String oldNeedId = run.get("needId").s();
+    if (oldNeedId.equals(newNeedId))
+      throw new ApiError(400, "SAME_NEED", "Run is already assigned to that need");
     int runQty = Integer.parseInt(run.get("qty").n());
     if (qtyMin > 0 && qtyMin < runQty)
       throw new ApiError(400, "PARTIAL_REDIRECT_UNSUPPORTED", "Split/partial redirect not supported yet");
     int q = runQty;
     int ver = Integer.parseInt(run.get("version").n());
 
-    var tx = TransactWriteItemsRequest.builder().transactItems(
-      // 1) release from the old need (guard against driving pledged negative)
-      TransactWriteItem.builder().update(Update.builder().tableName(table)
-        .key(RunsKeys.pledge(oldNeedId))
-        .updateExpression("SET pledged = pledged - :q, remaining = remaining + :q")
-        .conditionExpression("attribute_exists(PK) AND pledged >= :q")
-        .expressionAttributeValues(Map.of(":q", n(q)))
-        .build()).build(),
-      // 2) pledge against the new need (must be open, have room, same org)
-      TransactWriteItem.builder().update(Update.builder().tableName(table)
-        .key(RunsKeys.pledge(newNeedId))
-        .updateExpression("SET pledged = pledged + :q, remaining = remaining - :q")
-        .conditionExpression("#s = :open AND remaining >= :q AND orgId = :org")
-        .expressionAttributeNames(Map.of("#s", "status"))
-        .expressionAttributeValues(Map.of(":q", n(q), ":open", s("OPEN"), ":org", s(orgId)))
-        .build()).build(),
-      // 3) point the run at the new need — conditioned on exactly the state we read
-      TransactWriteItem.builder().update(Update.builder().tableName(table)
-        .key(RunsKeys.run(runId))
-        .updateExpression("SET needId = :new, GSI2PK = :g2, #st = :red, version = version + :one, "
-            + "updatedAt = :now, lastEvent = :le, lastEventData = :led")
-        .conditionExpression("#st = :state AND needId = :old AND volunteerId = :actor AND version = :ver")
-        .expressionAttributeNames(Map.of("#st", "state"))
-        .expressionAttributeValues(Map.ofEntries(
-            Map.entry(":new", s(newNeedId)), Map.entry(":g2", s("NEED#" + newNeedId)),
-            Map.entry(":red", s("REDIRECTED")), Map.entry(":state", s(state)),
-            Map.entry(":old", s(oldNeedId)), Map.entry(":actor", s(actorId)),
-            Map.entry(":ver", n(ver)), Map.entry(":one", n(1)),
-            Map.entry(":now", s(java.time.Instant.now().toString())),
-            Map.entry(":le", s("RunRedirected")),
-            Map.entry(":led", s(EventJson.data(Map.of("type", "RunRedirected", "runId", runId,
-                "fromNeedId", oldNeedId, "toNeedId", newNeedId, "qty", q, "orgId", orgId))))))
-        .build()).build()
-    ).build();
+    for (int attempt = 0; attempt < PledgeRelease.MAX_CAS_RETRIES; attempt++) {
+      var oldRelease = PledgeRelease.buildReleaseUpdate(ddb, table, oldNeedId, q);
+      if (oldRelease == null)
+        throw new ApiError(409, "REDIRECT_TARGET_UNAVAILABLE", "Current pledge record missing");
+      var tx = TransactWriteItemsRequest.builder().transactItems(
+        // 1) release from the old need (CAS-guarded so receipt-consumed pledged never goes negative)
+        oldRelease,
+        // 2) pledge against the new need (must be open, have room, same org)
+        TransactWriteItem.builder().update(Update.builder().tableName(table)
+          .key(RunsKeys.pledge(newNeedId))
+          .updateExpression("SET pledged = pledged + :q, remaining = remaining - :q")
+          .conditionExpression("#s = :open AND remaining >= :q AND orgId = :org")
+          .expressionAttributeNames(Map.of("#s", "status"))
+          .expressionAttributeValues(Map.of(":q", n(q), ":open", s("OPEN"), ":org", s(orgId)))
+          .build()).build(),
+        // 3) point the run at the new need — conditioned on exactly the state we read
+        TransactWriteItem.builder().update(Update.builder().tableName(table)
+          .key(RunsKeys.run(runId))
+          .updateExpression("SET needId = :new, GSI2PK = :g2, #st = :red, version = version + :one, "
+              + "updatedAt = :now, lastEvent = :le, lastEventData = :led")
+          .conditionExpression("#st = :state AND needId = :old AND volunteerId = :actor AND version = :ver")
+          .expressionAttributeNames(Map.of("#st", "state"))
+          .expressionAttributeValues(Map.ofEntries(
+              Map.entry(":new", s(newNeedId)), Map.entry(":g2", s("NEED#" + newNeedId)),
+              Map.entry(":red", s("REDIRECTED")), Map.entry(":state", s(state)),
+              Map.entry(":old", s(oldNeedId)), Map.entry(":actor", s(actorId)),
+              Map.entry(":ver", n(ver)), Map.entry(":one", n(1)),
+              Map.entry(":now", s(java.time.Instant.now().toString())),
+              Map.entry(":le", s("RunRedirected")),
+              Map.entry(":led", s(EventJson.data(Map.of("type", "RunRedirected", "runId", runId,
+                  "fromNeedId", oldNeedId, "toNeedId", newNeedId, "qty", q, "orgId", orgId))))))
+          .build()).build()
+      ).build();
 
-    try {
-      ddb.transactWriteItems(tx);
-    } catch (TransactionCanceledException e) {
-      throw new ApiError(409, "REDIRECT_TARGET_UNAVAILABLE", "Redirect target need is unavailable or the run changed");
+      try {
+        ddb.transactWriteItems(tx);
+        return;
+      } catch (TransactionCanceledException e) {
+        if (PledgeRelease.isOnlyItemConditionalFailure(e, 0)) {
+          continue;   // concurrent old-pledge update -> re-read and retry
+        }
+        throw new ApiError(409, "REDIRECT_TARGET_UNAVAILABLE", "Redirect target need is unavailable or the run changed");
+      }
     }
+    throw new ApiError(409, "REDIRECT_TARGET_UNAVAILABLE", "Redirect target need is unavailable or the run changed");
   }
 }
