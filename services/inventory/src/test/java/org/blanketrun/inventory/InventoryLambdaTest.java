@@ -52,4 +52,26 @@ class InventoryLambdaTest {
         "{\"pointId\":\"p1\",\"pointCode\":\"LN\",\"lines\":[{\"itemType\":\"BLANKET\",\"size\":\"ADULT\",\"qty\":10}]}"), null);
     assertEquals(403, r.getStatusCode());
   }
+
+  @Test void leadListsOnlyOwnOrgPoints() {
+    svc.applyPointRegistered("p2", "org2", "Other point", "XX");
+    var r = req(Map.of("sub", "l1", "custom:orgId", "org1", "custom:status", "APPROVED", "cognito:groups", "LEAD"), null)
+        .withHttpMethod("GET").withResource("/points");
+    var res = lambda.handleRequest(r, null);
+    assertEquals(200, res.getStatusCode());
+    assertTrue(res.getBody().contains("\"p1\""));
+    assertFalse(res.getBody().contains("\"p2\""));
+  }
+
+  @Test void leadVoidsAtPointBundle() {
+    var created = svc.createBundle(new CreateBundleCommand("p1", "LN", "org1",
+        java.util.List.of(new BundleLine("JACKET", "ADULT", 10)))).get(0);
+    var r = req(Map.of("sub", "l1", "custom:orgId", "org1", "custom:status", "APPROVED", "cognito:groups", "LEAD"),
+        "{\"pointId\":\"p1\",\"reason\":\"DUPLICATE\"}")
+        .withHttpMethod("POST").withResource("/bundles/{bundleId}/void")
+        .withPathParameters(Map.of("bundleId", created.bundleId()));
+    var res = lambda.handleRequest(r, null);
+    assertEquals(200, res.getStatusCode());
+    assertTrue(res.getBody().contains("VOID"));
+  }
 }

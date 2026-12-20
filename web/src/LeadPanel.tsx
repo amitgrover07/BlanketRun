@@ -1,10 +1,11 @@
 import { useEffect, useState, useCallback } from 'react';
 import { apiFetch } from './api';
 import { UserInfo } from './session';
-import { Card, Msg, errText, ITEM_TYPES, UrgencyBadge, SlaBadge, needSla, remainingOf, isPartial, StatePill, fetchOpenNeeds, listFrom, Need, Run, Bundle } from './ui';
+import { Card, Msg, errText, ITEM_TYPES, UrgencyBadge, SlaBadge, needSla, unclaimedOf, shortId, fmtShortTime, isPartial, StatePill, fetchOpenNeeds, listFrom, Need, Run, Bundle, CollectionPoint } from './ui';
 
 export default function LeadPanel({ user, onChange }: { user: UserInfo; onChange?: () => void }) {
   // --- register a supply bundle ---
+  const [points, setPoints] = useState<CollectionPoint[]>([]);
   const [pointId, setPointId] = useState('POINT1');
   const [itemType, setItemType] = useState('BLANKET');
   const [size, setSize] = useState('ADULT');
@@ -26,19 +27,31 @@ export default function LeadPanel({ user, onChange }: { user: UserInfo; onChange
   const load = useCallback(async () => {
     setNeedsMsg(null);
     try {
-      const [n, r, b] = await Promise.all([fetchOpenNeeds(), apiFetch('/runs/active'), apiFetch('/bundles')]);
+      const [n, r, b, p] = await Promise.all([
+        fetchOpenNeeds(),
+        apiFetch('/runs/active'),
+        apiFetch('/bundles'),
+        apiFetch('/points').catch(() => ({ points: [] })),
+      ]);
       setNeeds(n);
       setRuns(listFrom<Run>(r, 'runs'));
       setBundles(listFrom<Bundle>(b, 'bundles'));
+      const pts = listFrom<CollectionPoint>(p, 'points');
+      setPoints(pts);
+      if (pts.length > 0 && !pts.some((pt) => pt.pointId === pointId)) {
+        setPointId(pts[0].pointId);
+      }
     } catch (e) { setNeedsMsg({ kind: 'err', text: errText(e) }); }
-  }, []);
+  }, [pointId]);
 
   useEffect(() => { load(); }, [load]);
 
   function pickNeed(n: Need) {
     setItemType(n.itemType);
     setSize(n.size ?? 'ADULT');
-    if (n.requested && n.requested > 0) setQty(n.requested);
+    const u = unclaimedOf(n);
+    if (u > 0) setQty(u);
+    else if (n.requested && n.requested > 0) setQty(n.requested);
     setFromNeedId(n.needId);
     setBundleMsg(null);
   }
@@ -63,6 +76,21 @@ export default function LeadPanel({ user, onChange }: { user: UserInfo; onChange
     finally { setBusy(false); }
   }
 
+  async function voidBundle(b: Bundle) {
+    if (!b.pointId) return;
+    setBusy(true); setBundleMsg(null);
+    try {
+      await apiFetch(`/bundles/${encodeURIComponent(b.bundleId)}/void`, {
+        method: 'POST',
+        body: { pointId: b.pointId, reason: 'LEAD_VOID' },
+      });
+      setBundleMsg({ kind: 'ok', text: `Voided bundle ${b.code ?? shortId(b.bundleId)}. Removing from board (~2s)...` });
+      await load(); onChange?.();
+      setTimeout(() => { load(); onChange?.(); }, 2500);
+    } catch (e) { setBundleMsg({ kind: 'err', text: errText(e) }); }
+    finally { setBusy(false); }
+  }
+
   async function runAction(label: string, suffix: string) {
     if (!runId) return;
     setBusy(true); setRunMsg(null);
@@ -81,19 +109,24 @@ export default function LeadPanel({ user, onChange }: { user: UserInfo; onChange
         <button className="ghost sm" onClick={load}>Refresh</button>
         <Msg m={needsMsg} />
         <table style={{ marginTop: 12 }}>
-          <thead><tr><th></th><th>Urgency</th><th>Age / SLA</th><th>Item</th><th>Size</th><th>Req</th><th>Recv</th><th>Remaining</th><th>Shelter</th></tr></thead>
+          <thead><tr><th></th><th>Urgency</th><th>Age / SLA</th><th>Need #</th><th>Item</th><th>Size</th><th>Req</th><th>Claimed</th><th>Recv</th><th>Unclaimed</th><th>Shelter</th></tr></thead>
           <tbody>
-            {needs.length === 0 && <tr><td colSpan={9} className="sub">No open needs right now.</td></tr>}
+            {needs.length === 0 && <tr><td colSpan={11} className="sub">No open needs right now.</td></tr>}
             {needs.map((n) => {
               const overdue = needSla(n).state === 'OVERDUE';
+              const unclaim = unclaimedOf(n);
               return (
               <tr key={n.needId} className={`pick${n.needId === fromNeedId ? ' sel' : ''}${overdue ? ' row-overdue' : ''}`} onClick={() => pickNeed(n)}>
                 <td><span className="radio" /></td>
                 <td><UrgencyBadge u={n.urgency} /></td>
                 <td><SlaBadge n={n} /></td>
+                <td className="mono" title={n.needId}>
+                  {shortId(n.needId)}
+                  <div className="sub" style={{ fontSize: 11 }}>{fmtShortTime(n.createdAt)}</div>
+                </td>
                 <td>{n.itemType}</td><td>{n.size ?? '-'}</td>
-                <td>{n.requested ?? '-'}</td><td>{n.received ?? 0}</td>
-                <td><span className={isPartial(n) ? 'rem partial' : 'rem'}>{remainingOf(n)}</span></td>
+                <td>{n.requested ?? '-'}</td><td>{n.pledged ?? 0}</td><td>{n.received ?? 0}</td>
+                <td><span className={isPartial(n) ? 'rem partial' : 'rem'}>{unclaim}{unclaim === 0 ? ' (claimed)' : ''}</span></td>
                 <td className="mono">{n.shelterId ?? '-'}</td>
               </tr>
               );
@@ -107,11 +140,21 @@ export default function LeadPanel({ user, onChange }: { user: UserInfo; onChange
           <div>
             {fromNeed && (
               <div className="hint" style={{ marginTop: 0 }}>
-                Pre-filled from need <b>{fromNeed.itemType} / {fromNeed.size ?? '-'}</b> ({fromNeed.urgency}). Adjust anything below.
+                Pre-filled from need <b>{shortId(fromNeed.needId)}</b> ({fromNeed.shelterId} · <b>{fromNeed.itemType} / {fromNeed.size ?? '-'}</b> · {fromNeed.urgency}). Adjust anything below.
               </div>
             )}
-            <label>Collection point id</label>
-            <input value={pointId} onChange={(e) => setPointId(e.target.value)} />
+            <label>Collection point</label>
+            {points.length > 0 ? (
+              <select value={pointId} onChange={(e) => setPointId(e.target.value)}>
+                {points.map((p) => (
+                  <option key={p.pointId} value={p.pointId}>
+                    {p.pointId}{p.name ? ` — ${p.name}` : ''}{p.pointCode ? ` (${p.pointCode})` : ''}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input value={pointId} onChange={(e) => setPointId(e.target.value)} />
+            )}
             <label>Item type</label>
             <select value={itemType} onChange={(e) => { setItemType(e.target.value); setFromNeedId(''); }}>
               {ITEM_TYPES.map((t) => <option key={t}>{t}</option>)}
@@ -131,16 +174,19 @@ export default function LeadPanel({ user, onChange }: { user: UserInfo; onChange
       <Card title="Available bundles at collection points" sub="Unclaimed supply currently ready for volunteer pickup.">
         <button className="ghost sm" onClick={load}>Refresh</button>
         <table style={{ marginTop: 12 }}>
-          <thead><tr><th>Point</th><th>Code</th><th>Items</th><th>Qty</th><th>Bundle</th></tr></thead>
+          <thead><tr><th>Point</th><th>Code</th><th>Items</th><th>Qty</th><th>Bundle #</th><th>Actions</th></tr></thead>
           <tbody>
-            {bundles.length === 0 && <tr><td colSpan={5} className="sub">No available bundles at collection points right now.</td></tr>}
+            {bundles.length === 0 && <tr><td colSpan={6} className="sub">No available bundles at collection points right now.</td></tr>}
             {bundles.map((b) => (
               <tr key={b.bundleId}>
                 <td>{b.pointId ?? '-'}</td>
                 <td className="mono">{b.code ?? '-'}</td>
                 <td>{b.itemsSummary ?? '-'}</td>
                 <td>{b.qtyTotal ?? '-'}</td>
-                <td className="mono">{b.bundleId}</td>
+                <td className="mono" title={b.bundleId}>{shortId(b.bundleId)}</td>
+                <td>
+                  <button type="button" className="ghost sm" disabled={busy} onClick={() => voidBundle(b)}>Void</button>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -150,18 +196,23 @@ export default function LeadPanel({ user, onChange }: { user: UserInfo; onChange
       <Card title="Step 3 - Confirm pickup" sub="In-flight runs in your org. Click a CLAIMED run, then confirm the volunteer has picked up the bundle.">
         <button className="ghost sm" onClick={load}>Refresh</button>
         <table style={{ marginTop: 12 }}>
-          <thead><tr><th></th><th>State</th><th>Shelter / Need</th><th>Need Status</th><th>Point / Bundle</th><th>Qty</th></tr></thead>
+          <thead><tr><th></th><th>State</th><th>Need # · Shelter · Item</th><th>Need Status</th><th>Point · Code · Items</th><th>Volunteer</th><th>Qty</th></tr></thead>
           <tbody>
-            {runs.length === 0 && <tr><td colSpan={6} className="sub">No in-flight runs. They appear after a volunteer claims.</td></tr>}
+            {runs.length === 0 && <tr><td colSpan={7} className="sub">No in-flight runs. They appear after a volunteer claims.</td></tr>}
             {runs.map((r) => {
               const needClosed = r.needStatus === 'CANCELLED' || r.needStatus === 'FULFILLED';
               return (
               <tr key={r.runId} className={`pick${r.runId === runId ? ' sel' : ''}`} onClick={() => setRunId(r.runId)}>
                 <td><span className="radio" /></td>
                 <td><StatePill s={r.state} /></td>
-                <td>{r.needItemType ? `${r.needItemType} (${r.shelterId ?? '-'})` : <span className="mono">{r.needId ?? '-'}</span>}</td>
+                <td title={r.needId}>
+                  <span className="mono">{shortId(r.needId)}</span> · {r.needItemType ? `${r.shelterId ?? '-'} · ${r.needItemType}` : '-'}
+                </td>
                 <td><span className={`pill${needClosed ? ' warn' : ' ok'}`}>{r.needStatus ?? 'OPEN'}</span></td>
-                <td>{r.pointId ? `${r.pointId}${r.bundleCode ? ` · ${r.bundleCode}` : ''}` : <span className="mono">{r.bundleId ?? '-'}</span>}</td>
+                <td title={r.bundleId}>
+                  {r.pointId ?? '-'}{r.bundleCode ? ` · ${r.bundleCode}` : ''}{r.itemsSummary ? ` · ${r.itemsSummary}` : ''}
+                </td>
+                <td className="sub" title={r.volunteerId}>{r.volunteerEmail ?? shortId(r.volunteerId)}</td>
                 <td>{r.qty ?? '-'}</td>
               </tr>
               );
@@ -174,10 +225,13 @@ export default function LeadPanel({ user, onChange }: { user: UserInfo; onChange
           </div>
         )}
         <div className="row-actions" style={{ marginTop: 10 }}>
-          <span className="sub">Selected: {selRun ? <><span className="mono">{selRun.runId}</span> <StatePill s={selRun.state} /></> : 'none - pick a run above'}</span>
+          <span className="sub">Selected: {selRun ? <><span className="mono">{shortId(selRun.runId)}</span> <StatePill s={selRun.state} /> · {selRun.bundleCode ?? shortId(selRun.bundleId)}</> : 'none - pick a run above'}</span>
         </div>
         <div className="row-actions" style={{ marginTop: 8 }}>
           <button disabled={busy || !canPickup} onClick={() => runAction('Pickup confirmed', 'pickup')}>Confirm pickup</button>
+          {selRun && selRun.state !== 'CLAIMED' && (
+            <span className="sub">Already {selRun.state} — waiting for the volunteer to mark delivered.</span>
+          )}
         </div>
         <Msg m={runMsg} />
       </Card>

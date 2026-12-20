@@ -17,6 +17,7 @@ public class InventoryLambda implements RequestHandler<APIGatewayProxyRequestEve
 
   record Line(String itemType, String size, int qty) {}
   record Body(String pointId, String pointCode, List<Line> lines) {}
+  record VoidBody(String pointId, String reason, Integer version) {}
 
   private static final java.util.Set<String> ITEMS =
       java.util.Set.of("BLANKET", "JACKET", "SWEATER", "SHAWL", "SOCKS", "CAP", "MAT", "GLOVES");
@@ -43,6 +44,37 @@ public class InventoryLambda implements RequestHandler<APIGatewayProxyRequestEve
   public APIGatewayProxyResponseEvent handleRequest(APIGatewayProxyRequestEvent req, Context ctx) {
     try {
       var claims = Auth.claims(req);
+      String resource = req.getResource() == null ? "" : req.getResource();
+      String method = req.getHttpMethod() == null ? "" : req.getHttpMethod();
+
+      if (resource.endsWith("/points") && "GET".equalsIgnoreCase(method)) {
+        Auth.requireAnyGroup(claims, "LEAD", "VOLUNTEER", "ADMIN");
+        Auth.requireApproved(claims);
+        return Http.json(200, Map.of("points", service.listPoints(Auth.orgId(claims))));
+      }
+
+      if (resource.endsWith("/void")) {
+        Auth.requireGroup(claims, "LEAD");
+        Auth.requireApproved(claims);
+        String orgId = Auth.orgId(claims);
+        String bundleId = req.getPathParameters() != null ? req.getPathParameters().get("bundleId") : null;
+        if (bundleId == null || bundleId.isBlank())
+          throw new ApiError(400, "BAD_REQUEST", "bundleId required");
+        VoidBody vb = JSON.readValue(req.getBody(), VoidBody.class);
+        if (vb == null || vb.pointId() == null || vb.pointId().isBlank())
+          throw new ApiError(400, "BAD_REQUEST", "pointId required");
+        var point = service.pointInfo(vb.pointId());
+        if (point == null) throw new ApiError(404, "UNKNOWN_POINT", "No such collection point");
+        if (!point.orgId().equals(orgId)) throw new ApiError(403, "FORBIDDEN", "Different organisation");
+        int ver = (vb.version() != null && vb.version() > 0)
+            ? vb.version()
+            : service.currentBundleVersion(vb.pointId(), bundleId, orgId);
+        String reason = (vb.reason() == null || vb.reason().isBlank()) ? "LEAD_VOID" : vb.reason().trim();
+        var events = service.voidBundle(vb.pointId(), bundleId, reason, ver);
+        return Http.json(200, Map.of("bundleId", bundleId, "physicalStatus", "VOID",
+            "version", events.get(0).version()));
+      }
+
       Auth.requireGroup(claims, "LEAD");
       Auth.requireApproved(claims);
       String orgId = Auth.orgId(claims);

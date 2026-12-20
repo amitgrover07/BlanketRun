@@ -40,6 +40,7 @@ public class RunsActiveQueryService {
       str(o, "state", item);
       str(o, "bundleId", item);
       str(o, "needId", item);
+      str(o, "volunteerId", item);
       num(o, "qty", item);
       str(o, "leaseExpiresAt", item);
       str(o, "createdAt", item);

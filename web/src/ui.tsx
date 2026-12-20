@@ -8,21 +8,28 @@ export const URGENCIES = ['TONIGHT', '48H', 'WEEK'];
 export interface Need {
   needId: string; itemType: string; size?: string; urgency: string;
   status?: string; shelterId?: string; requested?: number; received?: number;
+  pledged?: number; unclaimed?: number; pledgeStatus?: string;
   version?: number; createdAt?: string; updatedAt?: string;
 }
 
 /** An available supply bundle from GET /bundles. */
 export interface Bundle {
-  bundleId: string; pointId?: string; code?: string; itemsSummary?: string; qtyTotal?: number;
+  bundleId: string; pointId?: string; code?: string; itemsSummary?: string; itemTypes?: string; qtyTotal?: number;
+}
+
+/** A collection point from GET /points. */
+export interface CollectionPoint {
+  pointId: string; name?: string; pointCode?: string; cityId?: string;
 }
 
 /** A run from GET /runs/mine, GET /runs/active, or GET /runs/{id}. */
 export interface Run {
   runId: string; state?: string; bundleId?: string; needId?: string;
+  volunteerId?: string; volunteerEmail?: string;
   qty?: number; leaseExpiresAt?: string; createdAt?: string; version?: number;
   needStatus?: string; needItemType?: string; shelterId?: string;
   needRequested?: number; needRemaining?: number;
-  pointId?: string; bundleCode?: string; itemsSummary?: string;
+  pointId?: string; bundleCode?: string; itemsSummary?: string; itemTypes?: string;
 }
 
 /** Coloured pill for a run state (green = terminal-good, amber = in-flight, grey = ended). */
@@ -77,6 +84,34 @@ export function UrgencyBadge({ u }: { u?: string }) {
 /** Items still outstanding on a need: requested - received, never below zero (over-receive = 0 left). */
 export function remainingOf(n: Need): number {
   return Math.max(0, (n.requested ?? 0) - (n.received ?? 0));
+}
+
+/** Items not yet claimed by volunteers (requested - pledged - received). Falls back cleanly if unprojected. */
+export function unclaimedOf(n: Need): number {
+  if (n.unclaimed !== undefined) return Math.max(0, n.unclaimed);
+  return Math.max(0, (n.requested ?? 0) - (n.received ?? 0) - (n.pledged ?? 0));
+}
+
+/** Compact 6-char suffix so identical-looking needs/bundles/runs are uniquely distinguishable at a glance. */
+export function shortId(id?: string): string {
+  if (!id) return '-';
+  return '#' + id.slice(-6);
+}
+
+/** Short local date/time label for distinguishing duplicate requests. */
+export function fmtShortTime(iso?: string): string {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '-';
+  return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+/** Check whether a bundle's projected itemTypes match a shelter need's itemType. */
+export function bundleMatchesItem(itemTypes?: string, needItemType?: string): 'MATCH' | 'MISMATCH' | 'UNKNOWN' {
+  if (!itemTypes || !needItemType) return 'UNKNOWN';
+  const list = itemTypes.split(',').map((s) => s.trim().toUpperCase()).filter(Boolean);
+  if (list.length === 0) return 'UNKNOWN';
+  return list.includes(needItemType.trim().toUpperCase()) ? 'MATCH' : 'MISMATCH';
 }
 
 /** True when some but not all of the requested quantity has been received. */

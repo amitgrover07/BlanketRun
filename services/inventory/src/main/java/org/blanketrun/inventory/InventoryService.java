@@ -43,26 +43,60 @@ public class InventoryService {
 
     var items = new ArrayList<AttributeValue>();
     var summaryParts = new ArrayList<String>();
+    var typeSet = new LinkedHashSet<String>();
     for (BundleLine l : cmd.lines()) {
       items.add(AttributeValue.fromM(Map.of(
           "type", s(l.itemType()), "size", s(l.size()), "qty", n(l.qty()))));
+      typeSet.add(l.itemType());
       String sz = (l.size() == null || l.size().isBlank()) ? "" : " (" + l.size() + ")";
       summaryParts.add(l.itemType() + sz + " x" + l.qty());
     }
     String itemsSummary = String.join(", ", summaryParts);
+    String itemTypes = String.join(",", typeSet);
     var payload = new BundleEventPayload(BundleEventPayload.CREATED, bundleId,
-        cmd.orgId(), cmd.pointId(), qtyTotal, 1, code, itemsSummary);
+        cmd.orgId(), cmd.pointId(), qtyTotal, 1, code, itemsSummary, itemTypes);
     // Transactional outbox (architecture §4): event fields ride on the same write.
     ddb.putItem(PutItemRequest.builder().tableName(table).item(Map.ofEntries(
         Map.entry("PK", s("POINT#" + cmd.pointId())), Map.entry("SK", s("BUNDLE#" + bundleId)),
         Map.entry("code", s(code)), Map.entry("orgId", s(cmd.orgId())), Map.entry("cityId", s(cmd.cityId())),
         Map.entry("pointId", s(cmd.pointId())), Map.entry("items", AttributeValue.fromL(items)),
+        Map.entry("itemTypes", s(itemTypes)),
         Map.entry("qtyTotal", n(qtyTotal)), Map.entry("physicalStatus", s("AT_POINT")),
         Map.entry("version", n(1)), Map.entry("createdAt", s(now)), Map.entry("updatedAt", s(now)),
         Map.entry("lastEvent", s(BundleEventPayload.CREATED)),
         Map.entry("lastEventData", s(EventJson.data(payload))))).build());
 
     return List.of(payload);
+  }
+
+  public List<Map<String, Object>> listPoints(String orgId) {
+    var res = ddb.scan(ScanRequest.builder().tableName(table)
+        .filterExpression("begins_with(PK, :p) AND SK = :m AND orgId = :o")
+        .expressionAttributeValues(Map.of(":p", s("POINT#"), ":m", s("META"), ":o", s(orgId)))
+        .build());
+    var out = new ArrayList<Map<String, Object>>();
+    for (var item : res.items()) {
+      var o = new LinkedHashMap<String, Object>();
+      o.put("pointId", item.get("PK").s().substring("POINT#".length()));
+      if (item.get("name") != null) o.put("name", item.get("name").s());
+      if (item.get("pointCode") != null) o.put("pointCode", item.get("pointCode").s());
+      if (item.get("cityId") != null) o.put("cityId", item.get("cityId").s());
+      out.add(o);
+    }
+    out.sort(Comparator.comparing(m -> String.valueOf(m.get("pointId"))));
+    return out;
+  }
+
+  public int currentBundleVersion(String pointId, String bundleId, String orgId) {
+    var cur = ddb.getItem(GetItemRequest.builder().tableName(table)
+        .key(InventoryKeys.bundle(pointId, bundleId)).consistentRead(true).build()).item();
+    if (cur == null || cur.isEmpty()) throw new ApiError(404, "BUNDLE_NOT_FOUND", "Bundle not found at point");
+    if (cur.get("orgId") == null || !orgId.equals(cur.get("orgId").s()))
+      throw new ApiError(403, "FORBIDDEN", "Different organisation");
+    String phys = cur.get("physicalStatus") != null ? cur.get("physicalStatus").s() : "";
+    if (!"AT_POINT".equals(phys))
+      throw new ApiError(409, "CANNOT_VOID", "Bundle is not in AT_POINT state (" + phys + ")");
+    return cur.get("version") != null ? Integer.parseInt(cur.get("version").n()) : 1;
   }
 
   public List<BundleEventPayload> voidBundle(String pointId, String bundleId, String reason, int expectedVersion) {

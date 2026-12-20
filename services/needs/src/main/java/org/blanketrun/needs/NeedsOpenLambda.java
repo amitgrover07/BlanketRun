@@ -24,7 +24,7 @@ public class NeedsOpenLambda implements RequestHandler<APIGatewayProxyRequestEve
 
   public NeedsOpenLambda() {
     DynamoDbClient ddb = DynamoDbClient.builder().httpClient(UrlConnectionHttpClient.create()).build();
-    this.service = new NeedsOpenQueryService(ddb, System.getenv("NEEDS_TABLE"));
+    this.service = new NeedsOpenQueryService(ddb, System.getenv("NEEDS_TABLE"), System.getenv("RUNS_TABLE"));
   }
 
   @Override

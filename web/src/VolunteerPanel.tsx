@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { apiFetch } from './api';
 import { UserInfo } from './session';
-import { Card, Msg, errText, fetchOpenNeeds, listFrom, UrgencyBadge, SlaBadge, needSla, remainingOf, isPartial, StatePill, Need, Run, Bundle } from './ui';
+import { Card, Msg, errText, fetchOpenNeeds, listFrom, UrgencyBadge, SlaBadge, needSla, unclaimedOf, shortId, fmtShortTime, bundleMatchesItem, isPartial, StatePill, Need, Run, Bundle } from './ui';
 
 export default function VolunteerPanel({ user, onChange }: { user: UserInfo; onChange?: () => void }) {
   const [board, setBoard] = useState<Bundle[]>([]);
@@ -10,6 +10,8 @@ export default function VolunteerPanel({ user, onChange }: { user: UserInfo; onC
   const [bundleId, setBundleId] = useState('');
   const [needId, setNeedId] = useState('');
   const [qtyMin, setQtyMin] = useState(0);
+  const [matchOnly, setMatchOnly] = useState(true);
+  const [activeOnly, setActiveOnly] = useState(false);
   const [runId, setRunId] = useState('');          // currently selected run
   const [redirectOpen, setRedirectOpen] = useState(false);
   const [redirectNeedId, setRedirectNeedId] = useState('');
@@ -87,8 +89,22 @@ export default function VolunteerPanel({ user, onChange }: { user: UserInfo; onC
   const inFlight = selRun && ['CLAIMED', 'PICKED_UP', 'REDIRECTED'].includes(selRun.state ?? '');
   const needChangedMidRoute = Boolean(inFlight && (selRun.needStatus === 'CANCELLED' || selRun.needStatus === 'FULFILLED'));
   const redirectTargets = needs.filter((n) => n.needId !== selRun?.needId);
-  const selNeedRem = selNeed ? remainingOf(selNeed) : 0;
-  const bundleExceedsRemaining = Boolean(selNeed && selBundle && qtyMin === 0 && (selBundle.qtyTotal ?? 0) > selNeedRem && selNeedRem > 0);
+  const selNeedUnclaimed = selNeed ? unclaimedOf(selNeed) : 0;
+  const needAlreadyClaimed = Boolean(selNeed && selNeedUnclaimed <= 0);
+  const isItemMismatch = Boolean(selNeed && selBundle && bundleMatchesItem(selBundle.itemTypes, selNeed.itemType) === 'MISMATCH');
+  const bundleExceedsRemaining = Boolean(selNeed && selBundle && qtyMin === 0 && (selBundle.qtyTotal ?? 0) > selNeedUnclaimed && selNeedUnclaimed > 0);
+  const visibleBoard = (selNeed && matchOnly)
+    ? board.filter((b) => bundleMatchesItem(b.itemTypes, selNeed.itemType) === 'MATCH')
+    : board;
+  const hiddenBoardCount = board.length - visibleBoard.length;
+  const activeRunStates = new Set(['CLAIMED', 'PICKED_UP', 'REDIRECTED']);
+  const sortedRuns = [...runs].sort((a, b) => {
+    const aa = activeRunStates.has(a.state ?? '') ? 0 : 1;
+    const bb = activeRunStates.has(b.state ?? '') ? 0 : 1;
+    if (aa !== bb) return aa - bb;
+    return (b.createdAt ?? '').localeCompare(a.createdAt ?? '');
+  });
+  const visibleRuns = activeOnly ? sortedRuns.filter((r) => activeRunStates.has(r.state ?? '')) : sortedRuns;
 
   return (
     <div className="grid">
@@ -96,19 +112,30 @@ export default function VolunteerPanel({ user, onChange }: { user: UserInfo; onC
         sub={`Org ${user.orgId ?? '-'} · sorted by urgency, then oldest first. Click a row to select it.`}>
         <button className="ghost sm" onClick={refresh}>Refresh</button>
         <table style={{ marginTop: 12 }}>
-          <thead><tr><th></th><th>Urgency</th><th>Age / SLA</th><th>Item</th><th>Size</th><th>Req</th><th>Recv</th><th>Remaining</th><th>Shelter</th></tr></thead>
+          <thead><tr><th></th><th>Urgency</th><th>Age / SLA</th><th>Need #</th><th>Item</th><th>Size</th><th>Req</th><th>Claimed</th><th>Recv</th><th>Unclaimed</th><th>Shelter</th></tr></thead>
           <tbody>
-            {needs.length === 0 && <tr><td colSpan={9} className="sub">No open needs right now.</td></tr>}
+            {needs.length === 0 && <tr><td colSpan={11} className="sub">No open needs right now.</td></tr>}
             {needs.map((n) => {
               const overdue = needSla(n).state === 'OVERDUE';
+              const unclaim = unclaimedOf(n);
+              const fullyClaimed = unclaim === 0;
               return (
-              <tr key={n.needId} className={`pick${n.needId === needId ? ' sel' : ''}${overdue ? ' row-overdue' : ''}`} onClick={() => setNeedId(n.needId)}>
+              <tr key={n.needId}
+                className={`pick${n.needId === needId ? ' sel' : ''}${overdue ? ' row-overdue' : ''}`}
+                style={fullyClaimed ? { opacity: 0.62 } : undefined}
+                onClick={() => { setNeedId(n.needId); setQtyMin(0); }}>
                 <td><span className="radio" /></td>
                 <td><UrgencyBadge u={n.urgency} /></td>
                 <td><SlaBadge n={n} /></td>
+                <td className="mono" title={n.needId}>
+                  {shortId(n.needId)}
+                  <div className="sub" style={{ fontSize: 11 }}>{fmtShortTime(n.createdAt)}</div>
+                </td>
                 <td>{n.itemType}</td><td>{n.size ?? '-'}</td>
-                <td>{n.requested ?? '-'}</td><td>{n.received ?? 0}</td>
-                <td><span className={isPartial(n) ? 'rem partial' : 'rem'}>{remainingOf(n)}</span></td>
+                <td>{n.requested ?? '-'}</td><td>{n.pledged ?? 0}</td><td>{n.received ?? 0}</td>
+                <td>{fullyClaimed
+                  ? <span className="pill">0 · in transit</span>
+                  : <span className={isPartial(n) ? 'rem partial' : 'rem'}>{unclaim}</span>}</td>
                 <td className="mono">{n.shelterId ?? '-'}</td>
               </tr>
               );
@@ -118,21 +145,45 @@ export default function VolunteerPanel({ user, onChange }: { user: UserInfo; onC
       </Card>
 
       <div className="grid two">
-        <Card title="Step 2 - Pick a supply bundle" sub="Click a bundle to match it to the need.">
+        <Card title="Step 2 - Pick a supply bundle" sub={selNeed ? `Filtered to bundles matching ${selNeed.itemType} (${shortId(selNeed.needId)}).` : 'Pick a need above first, then click a matching bundle.'}>
+          {selNeed && (
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, cursor: 'pointer', fontWeight: 500 }}>
+              <input type="checkbox" style={{ width: 'auto' }} checked={matchOnly} onChange={(e) => setMatchOnly(e.target.checked)} />
+              <span>Show only matching <b>{selNeed.itemType}</b> bundles{hiddenBoardCount > 0 ? ` (${hiddenBoardCount} other/legacy hidden)` : ''}</span>
+            </label>
+          )}
           <table>
-            <thead><tr><th></th><th>Point</th><th>Code</th><th>Items</th><th>Qty</th><th>Bundle</th></tr></thead>
+            <thead><tr><th></th><th>Point</th><th>Code</th><th>Items</th><th>Fit</th><th>Qty</th><th>Bundle #</th></tr></thead>
             <tbody>
-              {board.length === 0 && <tr><td colSpan={6} className="sub">No available bundles yet. A lead must register one.</td></tr>}
-              {board.map((b) => (
-                <tr key={b.bundleId} className={`pick${b.bundleId === bundleId ? ' sel' : ''}`} onClick={() => setBundleId(b.bundleId)}>
+              {visibleBoard.length === 0 && (
+                <tr><td colSpan={7} className="sub">
+                  {board.length === 0
+                    ? 'No available bundles yet. A lead must register one.'
+                    : `No matching ${selNeed?.itemType ?? ''} bundles right now. Uncheck the filter above to view all ${board.length} bundle(s).`}
+                </td></tr>
+              )}
+              {visibleBoard.map((b) => {
+                const fit = bundleMatchesItem(b.itemTypes, selNeed?.itemType);
+                return (
+                <tr key={b.bundleId}
+                  className={`pick${b.bundleId === bundleId ? ' sel' : ''}`}
+                  style={fit === 'MISMATCH' ? { opacity: 0.65 } : undefined}
+                  onClick={() => setBundleId(b.bundleId)}>
                   <td><span className="radio" /></td>
                   <td>{b.pointId ?? '-'}</td>
                   <td className="mono">{b.code ?? '-'}</td>
                   <td>{b.itemsSummary ?? '-'}</td>
+                  <td>
+                    {!selNeed ? <span className="sub">-</span>
+                      : fit === 'MATCH' ? <span className="pill ok">Match</span>
+                      : fit === 'MISMATCH' ? <span className="pill warn">Wrong item</span>
+                      : <span className="pill">Legacy</span>}
+                  </td>
                   <td>{b.qtyTotal ?? '-'}</td>
-                  <td className="mono">{b.bundleId}</td>
+                  <td className="mono" title={b.bundleId}>{shortId(b.bundleId)}</td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </Card>
@@ -140,44 +191,62 @@ export default function VolunteerPanel({ user, onChange }: { user: UserInfo; onC
         <Card title="Step 3 - Claim" sub="One winner per need. The lease holds your claim while you collect.">
           <form onSubmit={claim}>
             <label>Selected need</label>
-            <div className="pill">{selNeed ? `${selNeed.urgency} · ${selNeed.itemType} · ${remainingOf(selNeed)} left (${selNeed.shelterId ?? '-'})` : 'none yet - pick one above'}</div>
+            <div className="pill">{selNeed ? `${shortId(selNeed.needId)} · ${selNeed.urgency} · ${selNeed.itemType} · ${selNeedUnclaimed} unclaimed (${selNeed.shelterId ?? '-'})` : 'none yet - pick one above'}</div>
             <label style={{ marginTop: 10 }}>Selected bundle</label>
-            <div className="pill">{selBundle ? `${selBundle.pointId ?? '-'} · ${selBundle.itemsSummary ?? selBundle.bundleId} · ${selBundle.qtyTotal ?? '?'} units` : 'none yet - pick one on the left'}</div>
+            <div className="pill">{selBundle ? `${selBundle.pointId ?? '-'}${selBundle.code ? ` · ${selBundle.code}` : ''} · ${selBundle.itemsSummary ?? shortId(selBundle.bundleId)} · ${selBundle.qtyTotal ?? '?'} units` : 'none yet - pick one on the left'}</div>
             <label style={{ marginTop: 10 }}>Qty min (0 = whole bundle)</label>
             <div className="row-actions">
               <input type="number" min={0} value={qtyMin} onChange={(e) => setQtyMin(Number(e.target.value))} />
               {bundleExceedsRemaining && (
-                <button type="button" className="ghost sm" onClick={() => setQtyMin(selNeedRem)}>
-                  Match remaining ({selNeedRem})
+                <button type="button" className="ghost sm" onClick={() => setQtyMin(selNeedUnclaimed)}>
+                  Match remaining ({selNeedUnclaimed})
                 </button>
               )}
             </div>
-            {bundleExceedsRemaining && (
-              <div className="hint">This bundle ({selBundle?.qtyTotal}) is larger than the need's remaining ({selNeedRem}). Click "Match remaining ({selNeedRem})" above to avoid a conflict.</div>
+            {needAlreadyClaimed && (
+              <div className="msg err">Need {shortId(selNeed?.needId)} is already 100% claimed and in transit (0 unclaimed). Pick another open need.</div>
             )}
-            <button className="row good" disabled={busy || !ready}>{busy ? 'Claiming...' : 'Claim'}</button>
+            {isItemMismatch && (
+              <div className="msg err">
+                Item mismatch: need {shortId(selNeed?.needId)} requests <b>{selNeed?.itemType}</b>, but bundle {selBundle?.code ?? shortId(selBundle?.bundleId)} contains <b>{selBundle?.itemsSummary ?? selBundle?.itemTypes}</b>.
+              </div>
+            )}
+            {bundleExceedsRemaining && (
+              <div className="hint">This bundle ({selBundle?.qtyTotal}) is larger than the need's unclaimed count ({selNeedUnclaimed}). Click "Match remaining ({selNeedUnclaimed})" above to avoid a conflict.</div>
+            )}
+            <button className="row good" disabled={busy || !ready || isItemMismatch || needAlreadyClaimed}>{busy ? 'Claiming...' : 'Claim'}</button>
             {!ready && <div className="hint">Select a need and a bundle to enable the claim.</div>}
           </form>
           <Msg m={claimMsg} />
         </Card>
       </div>
 
-      <Card title="My runs" sub="Your claims, newest first. Click one, then release it - or, once the lead confirms pickup, deliver or redirect it.">
-        <button className="ghost sm" onClick={refresh}>Refresh</button>
+      <Card title="My runs" sub="Your active claims first, then history. Shows exact bundle code and need ID so duplicate requests never mix up.">
+        <div className="row-actions" style={{ justifyContent: 'space-between' }}>
+          <button className="ghost sm" onClick={refresh}>Refresh</button>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, margin: 0, cursor: 'pointer', fontWeight: 500 }}>
+            <input type="checkbox" style={{ width: 'auto' }} checked={activeOnly} onChange={(e) => setActiveOnly(e.target.checked)} />
+            <span>Active runs only</span>
+          </label>
+        </div>
         <table style={{ marginTop: 12 }}>
-          <thead><tr><th></th><th>State</th><th>Shelter / Need</th><th>Need Status</th><th>Point / Bundle</th><th>Qty</th><th>Lease until</th></tr></thead>
+          <thead><tr><th></th><th>State</th><th>Need # · Shelter · Item</th><th>Need Status</th><th>Point · Code · Items</th><th>Qty</th><th>Lease until</th></tr></thead>
           <tbody>
-            {runs.length === 0 && <tr><td colSpan={7} className="sub">No runs yet. Claim a bundle above.</td></tr>}
-            {runs.map((r) => {
+            {visibleRuns.length === 0 && <tr><td colSpan={7} className="sub">No runs matching this view.</td></tr>}
+            {visibleRuns.map((r) => {
               const closedMidRoute = ['CLAIMED', 'PICKED_UP', 'REDIRECTED'].includes(r.state ?? '')
                 && (r.needStatus === 'CANCELLED' || r.needStatus === 'FULFILLED');
               return (
               <tr key={r.runId} className={`pick${r.runId === runId ? ' sel' : ''}`} onClick={() => setRunId(r.runId)}>
                 <td><span className="radio" /></td>
                 <td><StatePill s={r.state} /></td>
-                <td>{r.needItemType ? `${r.needItemType} (${r.shelterId ?? '-'})` : <span className="mono">{r.needId ?? '-'}</span>}</td>
+                <td title={r.needId}>
+                  <span className="mono">{shortId(r.needId)}</span> · {r.needItemType ? `${r.shelterId ?? '-'} · ${r.needItemType}` : '-'}
+                </td>
                 <td><span className={`pill${closedMidRoute ? ' warn' : r.needStatus === 'OPEN' ? ' ok' : ''}`}>{r.needStatus ?? '-'}</span></td>
-                <td>{r.pointId ? `${r.pointId}${r.itemsSummary ? ` · ${r.itemsSummary}` : ''}` : <span className="mono">{r.bundleId ?? '-'}</span>}</td>
+                <td title={r.bundleId}>
+                  {r.pointId ?? '-'}{r.bundleCode ? ` · ${r.bundleCode}` : ''}{r.itemsSummary ? ` · ${r.itemsSummary}` : ''}
+                </td>
                 <td>{r.qty ?? '-'}</td>
                 <td className="sub">{r.leaseExpiresAt ? new Date(r.leaseExpiresAt).toLocaleString() : '-'}</td>
               </tr>
@@ -194,7 +263,7 @@ export default function VolunteerPanel({ user, onChange }: { user: UserInfo; onC
           </div>
         )}
         <div className="row-actions" style={{ marginTop: 12 }}>
-          <span className="sub">Selected: {selRun ? <><span className="mono">{selRun.runId}</span> <StatePill s={selRun.state} /></> : 'none - pick a run above'}</span>
+          <span className="sub">Selected: {selRun ? <><span className="mono" title={selRun.runId}>{shortId(selRun.runId)}</span> <StatePill s={selRun.state} /> · {selRun.bundleCode ?? shortId(selRun.bundleId)} {'\u2192'} {shortId(selRun.needId)} ({selRun.shelterId ?? '-'})</> : 'none - pick a run above'}</span>
         </div>
         <div className="row-actions" style={{ marginTop: 8 }}>
           <button className="good" disabled={busy || !canDeliver} onClick={() => act('Delivered', 'delivery')}>Mark delivered</button>
@@ -218,11 +287,12 @@ export default function VolunteerPanel({ user, onChange }: { user: UserInfo; onC
             <select value={redirectNeedId} onChange={(e) => setRedirectNeedId(e.target.value)} required>
               <option value="">Select a need...</option>
               {redirectTargets.map((n) => {
-                const rem = remainingOf(n);
-                const tooSmall = rem < (selRun?.qty ?? 1);
+                const unclaim = unclaimedOf(n);
+                const tooSmall = unclaim < (selRun?.qty ?? 1);
+                const wrongItem = bundleMatchesItem(selRun?.itemTypes, n.itemType) === 'MISMATCH';
                 return (
-                <option key={n.needId} value={n.needId} disabled={tooSmall}>
-                  {n.urgency} · {n.itemType} · {n.size ?? '-'} · {rem} left · {n.shelterId ?? '-'}{tooSmall ? ' (too small for bundle)' : ''}
+                <option key={n.needId} value={n.needId} disabled={tooSmall || wrongItem}>
+                  {shortId(n.needId)} · {n.urgency} · {n.itemType} · {n.size ?? '-'} · {unclaim} unclaimed · {n.shelterId ?? '-'}{wrongItem ? ' (wrong item)' : tooSmall ? ' (too small for bundle)' : ''}
                 </option>
                 );
               })}

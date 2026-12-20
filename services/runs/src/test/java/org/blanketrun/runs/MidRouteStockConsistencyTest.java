@@ -190,5 +190,58 @@ class MidRouteStockConsistencyTest {
     assertEquals(1, list.size());
     assertEquals("BLANKET (ADULT) x10, JACKET (CHILD) x5", list.get(0).get("itemsSummary"));
     assertNotNull(list.get(0).get("code"));
+    assertEquals("BLANKET,JACKET", list.get(0).get("itemTypes"));
+  }
+
+  @Test void mismatchedBundleAndNeedRejectedOnClaimAndRedirect() {
+    var jacketBundle = invSvc.createBundle(new CreateBundleCommand("p1", "CP", "org1",
+        List.of(new BundleLine("JACKET", "ADULT", 10)))).get(0);
+    proj.apply(jacketBundle);
+
+    var blanketNeed = needsSvc.postNeeds(new PostNeedsCommand("sh1", "org1", "del",
+        List.of(new NeedLine("BLANKET", "ADULT", 10, "48H")))).get(0);
+    var jacketNeed = needsSvc.postNeeds(new PostNeedsCommand("sh2", "org1", "del",
+        List.of(new NeedLine("JACKET", "ADULT", 10, "48H")))).get(0);
+    proj.apply(blanketNeed);
+    proj.apply(jacketNeed);
+
+    var claimErr = assertThrows(ApiError.class,
+        () -> claimSvc.claim(new ClaimCommand(jacketBundle.bundleId(), blanketNeed.needId(), "u1", "org1", 0)));
+    assertEquals(400, claimErr.status);
+    assertEquals("ITEM_MISMATCH", claimErr.code);
+
+    var run = claimSvc.claim(new ClaimCommand(jacketBundle.bundleId(), jacketNeed.needId(), "u1", "org1", 0));
+    pickupSvc.pickup("lead1", "org1", true, run.runId());
+
+    var redirectErr = assertThrows(ApiError.class,
+        () -> redirectSvc.redirect("u1", "org1", run.runId(), blanketNeed.needId(), 0));
+    assertEquals(400, redirectErr.status);
+    assertEquals("ITEM_MISMATCH", redirectErr.code);
+  }
+
+  @Test void openNeedsBoardShowsClaimedVsUnclaimedForDuplicateShelterNeeds() {
+    var jacketBundle = invSvc.createBundle(new CreateBundleCommand("p1", "CP", "org1",
+        List.of(new BundleLine("JACKET", "ADULT", 10)))).get(0);
+    proj.apply(jacketBundle);
+
+    var n1 = needsSvc.postNeeds(new PostNeedsCommand("sh1", "org1", "del",
+        List.of(new NeedLine("JACKET", "ADULT", 10, "48H")))).get(0);
+    var n2 = needsSvc.postNeeds(new PostNeedsCommand("sh1", "org1", "del",
+        List.of(new NeedLine("JACKET", "ADULT", 10, "48H")))).get(0);
+    proj.apply(n1);
+    proj.apply(n2);
+
+    // Claim n1 -> n1 becomes pledged=10, unclaimed=0 while identical n2 remains unclaimed=10
+    claimSvc.claim(new ClaimCommand(jacketBundle.bundleId(), n1.needId(), "u1", "org1", 0));
+
+    var openSvc = new org.blanketrun.needs.NeedsOpenQueryService(db.client(), needsT, runsT);
+    var open = openSvc.listOpen("org1", "del");
+    assertEquals(2, open.size());
+    var r1 = open.stream().filter(m -> n1.needId().equals(m.get("needId"))).findFirst().orElseThrow();
+    var r2 = open.stream().filter(m -> n2.needId().equals(m.get("needId"))).findFirst().orElseThrow();
+    assertEquals(10, r1.get("pledged"));
+    assertEquals(0, r1.get("unclaimed"));
+    assertEquals(0, r2.get("pledged"));
+    assertEquals(10, r2.get("unclaimed"));
   }
 }

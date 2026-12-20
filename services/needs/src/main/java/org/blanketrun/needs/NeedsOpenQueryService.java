@@ -23,8 +23,13 @@ public class NeedsOpenQueryService {
 
   private final DynamoDbClient ddb;
   private final String table;
+  private final String runsTable;
 
-  public NeedsOpenQueryService(DynamoDbClient ddb, String table) { this.ddb = ddb; this.table = table; }
+  public NeedsOpenQueryService(DynamoDbClient ddb, String table) { this(ddb, table, null); }
+
+  public NeedsOpenQueryService(DynamoDbClient ddb, String table, String runsTable) {
+    this.ddb = ddb; this.table = table; this.runsTable = runsTable;
+  }
 
   public List<Map<String, Object>> listOpen(String orgId, String cityId) {
     var res = ddb.query(QueryRequest.builder().tableName(table)
@@ -34,6 +39,11 @@ public class NeedsOpenQueryService {
         .build());
     var out = new ArrayList<Map<String, Object>>();
     for (var item : res.items()) out.add(project(item));
+    NeedPledgeEnricher.enrich(ddb, runsTable, out);
+    out.removeIf(n -> {
+      Object ps = n.get("pledgeStatus");
+      return "FULFILLED".equals(ps) || "CANCELLED".equals(ps);
+    });
     return out;
   }
 

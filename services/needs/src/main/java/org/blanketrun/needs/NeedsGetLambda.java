@@ -20,7 +20,7 @@ public class NeedsGetLambda implements RequestHandler<APIGatewayProxyRequestEven
 
   public NeedsGetLambda() {
     DynamoDbClient ddb = DynamoDbClient.builder().httpClient(UrlConnectionHttpClient.create()).build();
-    this.service = new NeedsQueryService(ddb, System.getenv("NEEDS_TABLE"));
+    this.service = new NeedsQueryService(ddb, System.getenv("NEEDS_TABLE"), System.getenv("RUNS_TABLE"));
   }
 
   @Override

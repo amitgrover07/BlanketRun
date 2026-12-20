@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { apiFetch } from './api';
 import { UserInfo } from './session';
-import { Card, Msg, errText, ITEM_TYPES, URGENCIES, UrgencyBadge, SlaBadge, needSla, remainingOf, isPartial, canPostTonight, TONIGHT_CUTOFF_HOUR_IST, sortNeeds, listFrom, Need } from './ui';
+import { Card, Msg, errText, ITEM_TYPES, URGENCIES, UrgencyBadge, SlaBadge, needSla, remainingOf, unclaimedOf, shortId, fmtShortTime, isPartial, canPostTonight, TONIGHT_CUTOFF_HOUR_IST, sortNeeds, listFrom, Need } from './ui';
 
 export default function ShelterPanel({ user, onChange }: { user: UserInfo; onChange?: () => void }) {
   const [itemType, setItemType] = useState('BLANKET');
@@ -137,20 +137,24 @@ export default function ShelterPanel({ user, onChange }: { user: UserInfo; onCha
       <Card title="Your needs" sub="Live from the shelter read model - receive or cancel inline">
         <button className="ghost sm" onClick={refresh}>Refresh</button>
         <table style={{ marginTop: 12 }}>
-          <thead><tr><th>Item</th><th>Size</th><th>Req</th><th>Recv</th><th>Remaining</th><th>Urgency</th><th>Age / SLA</th><th>Status</th><th>Actions</th></tr></thead>
+          <thead><tr><th>Need #</th><th>Item</th><th>Size</th><th>Req</th><th>Claimed</th><th>Recv</th><th>Unclaimed</th><th>Urgency</th><th>Age / SLA</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody>
-            {needs.length === 0 && <tr><td colSpan={9} className="sub">No needs yet.</td></tr>}
+            {needs.length === 0 && <tr><td colSpan={11} className="sub">No needs yet.</td></tr>}
             {needs.map((n) => {
               const status = n.status ?? 'OPEN';
               const open = status === 'OPEN';
               const overdue = open && needSla(n).state === 'OVERDUE';
               const rem = remainingOf(n);
+              const unclaim = unclaimedOf(n);
               return (
                 <tr key={n.needId} className={overdue ? 'row-overdue' : undefined}>
+                  <td className="mono" title={`${n.needId} · ${fmtShortTime(n.createdAt)}`}>{shortId(n.needId)}</td>
                   <td>{n.itemType}</td><td>{n.size ?? '-'}</td>
-                  <td>{n.requested ?? '-'}</td><td>{n.received ?? 0}</td>
+                  <td>{n.requested ?? '-'}</td>
+                  <td>{n.pledged ?? 0}</td>
+                  <td>{n.received ?? 0}</td>
                   <td>{open
-                    ? <span className={isPartial(n) ? 'rem partial' : 'rem'}>{rem}{isPartial(n) ? ' left' : ''}</span>
+                    ? <span className={isPartial(n) ? 'rem partial' : 'rem'}>{unclaim} left</span>
                     : <span className="sub">{rem === 0 ? 'met' : rem}</span>}</td>
                   <td><UrgencyBadge u={n.urgency} /></td>
                   <td>{open ? <SlaBadge n={n} /> : <span className="sub">-</span>}</td>

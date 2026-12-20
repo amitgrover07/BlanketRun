@@ -38,6 +38,14 @@ public class RedirectService {
     String oldNeedId = run.get("needId").s();
     if (oldNeedId.equals(newNeedId))
       throw new ApiError(400, "SAME_NEED", "Run is already assigned to that need");
+    var bundleAttr = run.get("bundleId");
+    if (bundleAttr != null && bundleAttr.s() != null) {
+      var alloc = ddb.getItem(GetItemRequest.builder().tableName(table)
+          .key(RunsKeys.alloc(bundleAttr.s())).consistentRead(true).build()).item();
+      var newPledge = ddb.getItem(GetItemRequest.builder().tableName(table)
+          .key(RunsKeys.pledge(newNeedId)).consistentRead(true).build()).item();
+      ItemMatch.check(alloc, newPledge);
+    }
     int runQty = Integer.parseInt(run.get("qty").n());
     if (qtyMin > 0 && qtyMin < runQty)
       throw new ApiError(400, "PARTIAL_REDIRECT_UNSUPPORTED", "Split/partial redirect not supported yet");

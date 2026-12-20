@@ -138,9 +138,12 @@ export function buildApi(stack: Stack, deps: {
 
   const NEEDS_JAR = 'services/needs/target/needs-1.0.0.jar';
   const needsEnv = { NEEDS_TABLE: deps.needsTable.tableName };
+  const needsReadRunsEnv = { NEEDS_TABLE: deps.needsTable.tableName, RUNS_TABLE: deps.runsTable.tableName };
   const needs = javaFn('NeedsFn', NEEDS_JAR, 'org.blanketrun.needs.NeedsLambda::handleRequest', deps.needsTable, needsEnv);
-  const needsGet = javaFn('NeedsGetFn', NEEDS_JAR, 'org.blanketrun.needs.NeedsGetLambda::handleRequest', deps.needsTable, needsEnv, true);
-  const needsOpen = javaFn('NeedsOpenFn', NEEDS_JAR, 'org.blanketrun.needs.NeedsOpenLambda::handleRequest', deps.needsTable, needsEnv, true);
+  const needsGet = javaFn('NeedsGetFn', NEEDS_JAR, 'org.blanketrun.needs.NeedsGetLambda::handleRequest', deps.needsTable, needsReadRunsEnv, true);
+  const needsOpen = javaFn('NeedsOpenFn', NEEDS_JAR, 'org.blanketrun.needs.NeedsOpenLambda::handleRequest', deps.needsTable, needsReadRunsEnv, true);
+  deps.runsTable.grantReadData(needsGet.fn);
+  deps.runsTable.grantReadData(needsOpen.fn);
   const needsReceipt = javaFn('NeedsReceiptFn', NEEDS_JAR, 'org.blanketrun.needs.NeedsReceiptLambda::handleRequest', deps.needsTable, needsEnv);
   const needsPatch = javaFn('NeedsPatchFn', NEEDS_JAR, 'org.blanketrun.needs.NeedsPatchLambda::handleRequest', deps.needsTable, needsEnv);
   const inventory = javaFn('InventoryFn', 'services/inventory/target/inventory-1.0.0.jar',
@@ -227,7 +230,9 @@ export function buildApi(stack: Stack, deps: {
   needId2.addResource('receipts').addMethod('POST', integ(needsReceipt), opts); // SHELTER (confirm received)
   const bundlesRes = api.root.addResource('bundles');
   bundlesRes.addMethod('POST', integ(inventory), opts);                       // LEAD (register supply)
-  bundlesRes.addMethod('GET', integ(bundleBoard), opts);                      // VOLUNTEER (available board)
+  bundlesRes.addMethod('GET', integ(bundleBoard), opts);                      // VOLUNTEER / LEAD (available board)
+  bundlesRes.addResource('{bundleId}').addResource('void').addMethod('POST', integ(inventory), opts); // LEAD (void AT_POINT bundle)
+  api.root.addResource('points').addMethod('GET', integ(inventory), opts);    // LEAD / VOLUNTEER (org collection points)
 
   // Admin console: provision the tenant. Authorized by the admin pool (MFA REQUIRED) only; the
   // handler still re-checks the ADMIN group and pins orgId from the token.

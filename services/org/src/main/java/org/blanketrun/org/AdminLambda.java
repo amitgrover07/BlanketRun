@@ -170,7 +170,7 @@ public class AdminLambda implements RequestHandler<APIGatewayProxyRequestEvent, 
 
     // 5) volunteer bookkeeping record (keyed by Cognito sub) so claims can check the claim limit
     String sub = subOf(targetPool, email);
-    if ("VOLUNTEER".equals(b.role()) && sub != null) admin.createVolunteerRecord(orgId, sub, maxClaims);
+    if ("VOLUNTEER".equals(b.role()) && sub != null) admin.createVolunteerRecord(orgId, sub, maxClaims, email);
 
     var out = new LinkedHashMap<String, Object>();
     out.put("email", email); out.put("role", b.role()); out.put("sub", sub);

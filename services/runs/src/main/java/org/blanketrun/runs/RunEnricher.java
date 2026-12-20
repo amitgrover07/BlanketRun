@@ -28,6 +28,10 @@ final class RunEnricher {
       if (bId instanceof String s && !s.isBlank()) {
         keyMap.putIfAbsent("ALLOC#" + s, Map.of("PK", s("ALLOC#" + s), "SK", s("META")));
       }
+      Object vId = r.get("volunteerId");
+      if (vId instanceof String s && !s.isBlank()) {
+        keyMap.putIfAbsent("VOL#" + s, Map.of("PK", s("VOL#" + s), "SK", s("META")));
+      }
     }
     if (keyMap.isEmpty()) return;
 
@@ -51,6 +55,14 @@ final class RunEnricher {
           putStr(r, "pointId", a.get("pointId"));
           putStr(r, "bundleCode", a.get("code"));
           putStr(r, "itemsSummary", a.get("itemsSummary"));
+          putStr(r, "itemTypes", a.get("itemTypes"));
+        }
+      }
+      Object vId = r.get("volunteerId");
+      if (vId instanceof String s && !s.isBlank()) {
+        var v = fetched.get("VOL#" + s);
+        if (v != null) {
+          putStr(r, "volunteerEmail", v.get("email"));
         }
       }
     }

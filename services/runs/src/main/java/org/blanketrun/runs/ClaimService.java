@@ -34,6 +34,7 @@ public class ClaimService {
         .key(RunsKeys.pledge(cmd.needId())).consistentRead(true).build()).item();
     if (pledge != null && !pledge.isEmpty() && !cmd.orgId().equals(pledge.get("orgId").s()))
       throw new ApiError(403, "FORBIDDEN", "Different organisation");
+    ItemMatch.check(alloc, pledge);
 
     // Tenant isolation on the volunteer too: the VOL record must belong to the caller's org.
     var volRec = ddb.getItem(GetItemRequest.builder().tableName(table)

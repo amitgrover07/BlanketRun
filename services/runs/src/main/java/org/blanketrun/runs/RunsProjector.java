@@ -70,6 +70,7 @@ public class RunsProjector {
         Map.entry("version", n(1)), Map.entry("bundleVersion", n(e.version()))));
     if (e.code() != null && !e.code().isBlank()) item.put("code", s(e.code()));
     if (e.itemsSummary() != null && !e.itemsSummary().isBlank()) item.put("itemsSummary", s(e.itemsSummary()));
+    if (e.itemTypes() != null && !e.itemTypes().isBlank()) item.put("itemTypes", s(e.itemTypes()));
     try {
       ddb.putItem(PutItemRequest.builder().tableName(table).item(item)
           .conditionExpression("attribute_not_exists(PK)").build());

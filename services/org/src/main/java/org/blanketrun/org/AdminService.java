@@ -46,9 +46,15 @@ public class AdminService {
 
   /** VOL# record for a volunteer, keyed by their Cognito sub. maxClaims bounds concurrent claims. */
   public void createVolunteerRecord(String orgId, String sub, int maxClaims) {
-    putNew(runsTable, "VOL#" + sub, Map.ofEntries(
+    createVolunteerRecord(orgId, sub, maxClaims, null);
+  }
+
+  public void createVolunteerRecord(String orgId, String sub, int maxClaims, String email) {
+    var attrs = new java.util.HashMap<String, AttributeValue>(Map.ofEntries(
         Map.entry("orgId", s(orgId)), Map.entry("activeClaims", n(0)),
-        Map.entry("maxClaims", n(maxClaims))), "VOL_EXISTS");
+        Map.entry("maxClaims", n(maxClaims))));
+    if (email != null && !email.isBlank()) attrs.put("email", s(email));
+    putNew(runsTable, "VOL#" + sub, attrs, "VOL_EXISTS");
   }
 
   /**

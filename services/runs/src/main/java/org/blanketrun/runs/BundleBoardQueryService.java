@@ -39,6 +39,7 @@ public class BundleBoardQueryService {
       str(o, "pointId", item);
       str(o, "code", item);
       str(o, "itemsSummary", item);
+      str(o, "itemTypes", item);
       num(o, "qtyTotal", item);
       out.add(o);
     }

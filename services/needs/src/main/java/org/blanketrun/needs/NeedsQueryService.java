@@ -26,8 +26,13 @@ public class NeedsQueryService {
 
   private final DynamoDbClient ddb;
   private final String table;
+  private final String runsTable;
 
-  public NeedsQueryService(DynamoDbClient ddb, String table) { this.ddb = ddb; this.table = table; }
+  public NeedsQueryService(DynamoDbClient ddb, String table) { this(ddb, table, null); }
+
+  public NeedsQueryService(DynamoDbClient ddb, String table, String runsTable) {
+    this.ddb = ddb; this.table = table; this.runsTable = runsTable;
+  }
 
   /** @return safe need projections, or {@code null} if the shelter is unknown or in another org. */
   public List<Map<String, Object>> listByShelter(String shelterId, String callerOrgId) {
@@ -43,6 +48,7 @@ public class NeedsQueryService {
         .build());
     var out = new ArrayList<Map<String, Object>>();
     for (var item : res.items()) out.add(project(item));
+    NeedPledgeEnricher.enrich(ddb, runsTable, out);
     return out;
   }
 
