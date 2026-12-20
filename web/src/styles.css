@@ -68,6 +68,7 @@ button {
 button:hover:not(:disabled) { filter: brightness(1.05); }
 button.ghost { background: #fff; color: var(--text); border: 1px solid var(--line); }
 button.good { background: var(--accent-2); }
+button.danger { background: var(--danger); }
 button:disabled, button.good:disabled { opacity: .7; cursor: not-allowed; background: #cbd5e1; color: #475569; }
 button.ghost:disabled { background: #f8fafc; color: #94a3b8; }
 button.row { margin-top: 14px; }

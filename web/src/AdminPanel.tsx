@@ -5,9 +5,10 @@ import { Card, Msg, errText, listFrom } from './ui';
 
 interface Shelter { shelterId: string; name?: string; type?: string; cityId?: string; }
 interface Point { pointId: string; name?: string; pointCode?: string; cityId?: string; }
-interface AdminUser { email: string; status?: string; shelterId?: string; enabled?: boolean; groups?: string[]; }
+interface AdminUser { email: string; sub?: string; status?: string; shelterId?: string; enabled?: boolean; groups?: string[]; }
 
 const ROLES = ['VOLUNTEER', 'LEAD', 'SHELTER', 'ADMIN'];
+const EDITABLE_ROLES = ['VOLUNTEER', 'LEAD', 'SHELTER'];
 const SHELTER_TYPES = ['GENERAL', 'WOMEN', 'FAMILY', 'CHILDREN', 'MEN'];
 
 export default function AdminPanel({ user }: { user: UserInfo }) {
@@ -34,6 +35,13 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
   const [maxClaims, setMaxClaims] = useState(3);
   const [usrMsg, setUsrMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [created, setCreated] = useState<{ email: string; password: string; emailed: boolean; role: string } | null>(null);
+
+  // inline edit & delete confirmation state
+  const [editEmail, setEditEmail] = useState<string | null>(null);
+  const [editRole, setEditRole] = useState('VOLUNTEER');
+  const [editShelter, setEditShelter] = useState('');
+  const [editMaxClaims, setEditMaxClaims] = useState(3);
+  const [confirmDelEmail, setConfirmDelEmail] = useState<string | null>(null);
 
   const [busy, setBusy] = useState(false);
 
@@ -82,6 +90,47 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
         ? `User ${res.email} created as ${role}. An invitation email with their sign-in details was sent.`
         : `Admin ${res.email} created. For security the password is NOT emailed - copy it below and hand it over securely.` });
       setEmail(''); await load();
+    } catch (e) { setUsrMsg({ kind: 'err', text: errText(e) }); }
+    finally { setBusy(false); }
+  }
+
+  function startEdit(u: AdminUser) {
+    setUsrMsg(null);
+    setConfirmDelEmail(null);
+    setEditEmail(u.email);
+    const currentRole = u.groups?.find((g) => EDITABLE_ROLES.includes(g)) ?? 'VOLUNTEER';
+    setEditRole(currentRole);
+    setEditShelter(u.shelterId ?? '');
+    setEditMaxClaims(3);
+  }
+
+  async function saveEdit() {
+    if (!editEmail) return;
+    setBusy(true); setUsrMsg(null);
+    try {
+      const body: Record<string, unknown> = { email: editEmail, role: editRole };
+      if (editRole === 'SHELTER') body.shelterId = editShelter;
+      if (editRole === 'VOLUNTEER') body.maxClaims = Number(editMaxClaims);
+      await apiFetch('/admin/users', { method: 'PATCH', body });
+      const label = editRole === 'SHELTER' ? `${editRole} (${editShelter})` : editRole;
+      setUsrMsg({
+        kind: 'ok',
+        text: `Updated ${editEmail} to ${label}. Ask them to sign out and sign back in for the new role/shelter to take effect.`,
+      });
+      setEditEmail(null);
+      await load();
+    } catch (e) { setUsrMsg({ kind: 'err', text: errText(e) }); }
+    finally { setBusy(false); }
+  }
+
+  async function deleteUser(targetEmail: string) {
+    setBusy(true); setUsrMsg(null);
+    try {
+      await apiFetch(`/admin/users?email=${encodeURIComponent(targetEmail)}`, { method: 'DELETE' });
+      setConfirmDelEmail(null);
+      if (editEmail === targetEmail) setEditEmail(null);
+      setUsrMsg({ kind: 'ok', text: `Deleted user ${targetEmail}.` });
+      await load();
     } catch (e) { setUsrMsg({ kind: 'err', text: errText(e) }); }
     finally { setBusy(false); }
   }
@@ -187,17 +236,87 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
           </div>
         )}
         <table style={{ marginTop: 14 }}>
-          <thead><tr><th>Email</th><th>Role(s)</th><th>Shelter</th><th>Status</th></tr></thead>
+          <thead><tr><th>Email</th><th>Role(s)</th><th>Shelter / Limit</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody>
-            {users.length === 0 && <tr><td colSpan={4} className="sub">No users yet.</td></tr>}
-            {users.map((u) => (
-              <tr key={u.email}>
-                <td>{u.email}</td>
-                <td>{(u.groups ?? []).join(', ') || '-'}</td>
-                <td className="mono">{u.shelterId || '-'}</td>
-                <td><span className={`pill${u.status === 'APPROVED' ? ' ok' : ' warn'}`}>{u.status ?? '-'}</span></td>
-              </tr>
-            ))}
+            {users.length === 0 && <tr><td colSpan={5} className="sub">No users yet.</td></tr>}
+            {users.map((u) => {
+              const isSelf = !!(u.sub && u.sub === user.sub)
+                || !!(user.email && u.email.toLowerCase() === user.email.toLowerCase());
+              const isAdmin = (u.groups ?? []).includes('ADMIN');
+              const editing = editEmail === u.email;
+              const confirmingDel = confirmDelEmail === u.email;
+              return (
+                <tr key={u.email}>
+                  <td>{u.email}</td>
+                  <td>
+                    {editing ? (
+                      <select value={editRole} onChange={(e) => setEditRole(e.target.value)} disabled={busy}>
+                        {EDITABLE_ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
+                      </select>
+                    ) : ((u.groups ?? []).join(', ') || '-')}
+                  </td>
+                  <td className="mono">
+                    {editing ? (
+                      editRole === 'SHELTER' ? (
+                        <select value={editShelter} onChange={(e) => setEditShelter(e.target.value)} disabled={busy}>
+                          <option value="">- pick shelter -</option>
+                          {shelters.map((s) => (
+                            <option key={s.shelterId} value={s.shelterId}>{s.shelterId} - {s.name}</option>
+                          ))}
+                        </select>
+                      ) : editRole === 'VOLUNTEER' ? (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span className="sub" style={{ margin: 0, whiteSpace: 'nowrap' }}>Max claims</span>
+                          <input
+                            type="number" min={1} max={20} style={{ width: 72 }}
+                            value={editMaxClaims} onChange={(e) => setEditMaxClaims(Number(e.target.value))}
+                            disabled={busy}
+                          />
+                        </div>
+                      ) : '-'
+                    ) : (u.shelterId || '-')}
+                  </td>
+                  <td><span className={`pill${u.status === 'APPROVED' ? ' ok' : ' warn'}`}>{u.status ?? '-'}</span></td>
+                  <td>
+                    {editing ? (
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        <button
+                          type="button" className="good sm" onClick={saveEdit}
+                          disabled={busy || (editRole === 'SHELTER' && !editShelter)}
+                        >Save</button>
+                        <button
+                          type="button" className="ghost sm" onClick={() => setEditEmail(null)} disabled={busy}
+                        >Cancel</button>
+                      </div>
+                    ) : confirmingDel ? (
+                      <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <button
+                          type="button" className="danger sm" onClick={() => deleteUser(u.email)} disabled={busy}
+                        >Confirm delete</button>
+                        <button
+                          type="button" className="ghost sm" onClick={() => setConfirmDelEmail(null)} disabled={busy}
+                        >Cancel</button>
+                      </div>
+                    ) : (
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        <button
+                          type="button" className="ghost sm"
+                          disabled={busy || isAdmin}
+                          title={isAdmin ? 'ADMIN pool accounts cannot change roles here' : 'Change role or shelter'}
+                          onClick={() => startEdit(u)}
+                        >Edit</button>
+                        <button
+                          type="button" className="ghost sm"
+                          disabled={busy || isSelf}
+                          title={isSelf ? 'You cannot delete your own active admin account' : 'Delete user'}
+                          onClick={() => { setUsrMsg(null); setEditEmail(null); setConfirmDelEmail(u.email); }}
+                        >Delete</button>
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </Card>

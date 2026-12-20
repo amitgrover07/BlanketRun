@@ -45,6 +45,7 @@ public class AdminLambda implements RequestHandler<APIGatewayProxyRequestEvent, 
   record ShelterBody(String shelterId, String name, String type, String cityId) {}
   record PointBody(String pointId, String name, String pointCode, String cityId) {}
   record UserBody(String email, String role, String shelterId, Integer maxClaims, String cityId) {}
+  record UpdateUserBody(String email, String role, String shelterId, Integer maxClaims) {}
 
   public AdminLambda(AdminService admin, CognitoIdentityProviderClient cog, String poolId, String adminPoolId) {
     this.admin = admin; this.cog = cog; this.poolId = poolId; this.adminPoolId = adminPoolId;
@@ -71,6 +72,7 @@ public class AdminLambda implements RequestHandler<APIGatewayProxyRequestEvent, 
       String orgId = Auth.orgId(claims);
       if (orgId == null) throw new ApiError(403, "NO_TENANT", "Admin has no org claim");
       String adminCity = Auth.cityId(claims);
+      String callerSub = Auth.sub(claims);
 
       String resource = req.getResource() == null ? "" : req.getResource();
       String method = req.getHttpMethod() == null ? "" : req.getHttpMethod();
@@ -84,6 +86,8 @@ public class AdminLambda implements RequestHandler<APIGatewayProxyRequestEvent, 
       } else if (resource.endsWith("/admin/users")) {
         if (method.equals("GET")) return Http.json(200, Map.of("users", listUsers(orgId)));
         if (method.equals("POST")) return createUser(orgId, adminCity, req.getBody());
+        if (method.equals("PATCH")) return updateUser(orgId, req.getBody());
+        if (method.equals("DELETE")) return deleteUser(orgId, callerSub, queryParam(req, "email"));
       }
       return Http.fromError(new ApiError(404, "NOT_FOUND", "Unknown admin route"));
     } catch (ApiError e) {
@@ -179,6 +183,102 @@ public class AdminLambda implements RequestHandler<APIGatewayProxyRequestEvent, 
     return Http.json(201, out);
   }
 
+  /**
+   * Update an operational user's role (LEAD / SHELTER / VOLUNTEER) and/or shelter binding.
+   * ADMIN accounts in the separate MFA pool cannot be demoted here, and main-pool accounts cannot be
+   * promoted to ADMIN (create a dedicated ADMIN account instead so TOTP MFA is enrolled).
+   */
+  private APIGatewayProxyResponseEvent updateUser(String orgId, String body) throws Exception {
+    var b = JSON.readValue(body, UpdateUserBody.class);
+    if (b == null || blank(b.email()) || blank(b.role()) || !ROLES.contains(b.role()))
+      throw new ApiError(400, "BAD_REQUEST", "email and a valid role are required");
+    String email = b.email().trim();
+    String targetRole = b.role().trim();
+    if ("ADMIN".equals(targetRole))
+      throw new ApiError(400, "CANNOT_PROMOTE_TO_ADMIN", "Create a new ADMIN user instead so MFA is enrolled");
+
+    FoundUser found = findOrgUser(orgId, email);
+    List<String> existingGroups = groupsOf(found.poolId(), found.username());
+    if (adminPoolId.equals(found.poolId()) || existingGroups.contains("ADMIN"))
+      throw new ApiError(400, "CANNOT_CHANGE_ADMIN_ROLE", "ADMIN pool accounts cannot change roles here");
+
+    String shelterId = null;
+    if ("SHELTER".equals(targetRole)) {
+      if (blank(b.shelterId()))
+        throw new ApiError(400, "BAD_REQUEST", "a SHELTER user needs a shelterId binding");
+      shelterId = b.shelterId().trim();
+      if (!orgId.equals(admin.shelterOrg(shelterId)))
+        throw new ApiError(404, "SHELTER_NOT_FOUND", "No such shelter in your org");
+    }
+
+    for (String g : existingGroups) {
+      if (!g.equals(targetRole)) {
+        cog.adminRemoveUserFromGroup(r -> r.userPoolId(found.poolId()).username(found.username()).groupName(g));
+      }
+    }
+    if (!existingGroups.contains(targetRole)) {
+      cog.adminAddUserToGroup(r -> r.userPoolId(found.poolId()).username(found.username()).groupName(targetRole));
+    }
+
+    if (shelterId != null) {
+      final String boundShelter = shelterId;
+      cog.adminUpdateUserAttributes(r -> r.userPoolId(found.poolId()).username(found.username())
+          .userAttributes(AttributeType.builder().name("custom:shelterId").value(boundShelter).build()));
+    } else if (!blank(found.attrs().get("custom:shelterId"))) {
+      cog.adminDeleteUserAttributes(r -> r.userPoolId(found.poolId()).username(found.username())
+          .userAttributeNames("custom:shelterId"));
+    }
+
+    if ("VOLUNTEER".equals(targetRole)) {
+      int maxClaims = b.maxClaims() == null ? 3 : Math.max(1, Math.min(20, b.maxClaims()));
+      String sub = found.attrs().get("sub");
+      if (!blank(sub)) admin.upsertVolunteerRecord(orgId, sub, maxClaims, email);
+    }
+
+    var out = new LinkedHashMap<String, Object>();
+    out.put("email", email);
+    out.put("role", targetRole);
+    out.put("shelterId", shelterId == null ? "" : shelterId);
+    out.put("reauthRequired", true);
+    return Http.json(200, out);
+  }
+
+  private APIGatewayProxyResponseEvent deleteUser(String orgId, String callerSub, String rawEmail) {
+    if (blank(rawEmail)) throw new ApiError(400, "BAD_REQUEST", "email query parameter required");
+    String email = rawEmail.trim();
+    FoundUser found = findOrgUser(orgId, email);
+    String targetSub = found.attrs().get("sub");
+    if (!blank(callerSub) && callerSub.equals(targetSub))
+      throw new ApiError(400, "CANNOT_DELETE_SELF", "You cannot delete your own active admin account");
+
+    cog.adminDeleteUser(r -> r.userPoolId(found.poolId()).username(found.username()));
+    if (!blank(targetSub)) admin.deleteVolunteerIfIdle(targetSub, orgId);
+    return Http.json(200, Map.of("deleted", email));
+  }
+
+  private record FoundUser(String poolId, String username, Map<String, String> attrs) {}
+
+  private FoundUser findOrgUser(String orgId, String email) {
+    for (String pool : List.of(poolId, adminPoolId)) {
+      if (blank(pool)) continue;
+      try {
+        var res = cog.adminGetUser(r -> r.userPoolId(pool).username(email));
+        Map<String, String> a = new HashMap<>();
+        for (var at : res.userAttributes()) a.put(at.name(), at.value());
+        if (!orgId.equals(a.get("custom:orgId"))) continue;
+        return new FoundUser(pool, res.username() == null ? email : res.username(), a);
+      } catch (UserNotFoundException ignored) {
+        // check the next pool
+      }
+    }
+    throw new ApiError(404, "USER_NOT_FOUND", "No such user in your org");
+  }
+
+  private static String queryParam(APIGatewayProxyRequestEvent req, String name) {
+    var q = req.getQueryStringParameters();
+    return q == null ? null : q.get(name);
+  }
+
   /** People in the org across BOTH pools: operational roles (main) and admins (admin pool). */
   private List<Map<String, Object>> listUsers(String orgId) {
     var out = new ArrayList<Map<String, Object>>();
@@ -198,6 +298,7 @@ public class AdminLambda implements RequestHandler<APIGatewayProxyRequestEvent, 
         if (!orgId.equals(a.get("custom:orgId"))) continue;   // other-tenant users hidden
         var o = new LinkedHashMap<String, Object>();
         o.put("email", a.getOrDefault("email", u.username()));
+        o.put("sub", a.getOrDefault("sub", u.username()));
         o.put("status", a.getOrDefault("custom:status", "-"));
         o.put("shelterId", a.getOrDefault("custom:shelterId", ""));
         o.put("enabled", u.enabled());

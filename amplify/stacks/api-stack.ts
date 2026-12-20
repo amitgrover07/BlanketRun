@@ -179,8 +179,10 @@ export function buildApi(stack: Stack, deps: {
   adminFn.addToRolePolicy(new iam.PolicyStatement({
     actions: [
       'cognito-idp:AdminCreateUser', 'cognito-idp:AdminSetUserPassword',
-      'cognito-idp:AdminAddUserToGroup', 'cognito-idp:AdminUpdateUserAttributes',
-      'cognito-idp:AdminGetUser', 'cognito-idp:AdminListGroupsForUser', 'cognito-idp:ListUsers',
+      'cognito-idp:AdminAddUserToGroup', 'cognito-idp:AdminRemoveUserFromGroup',
+      'cognito-idp:AdminUpdateUserAttributes', 'cognito-idp:AdminDeleteUserAttributes',
+      'cognito-idp:AdminDeleteUser', 'cognito-idp:AdminGetUser',
+      'cognito-idp:AdminListGroupsForUser', 'cognito-idp:ListUsers',
     ],
     // Both pools: main pool for operational roles, admin pool for ADMIN users.
     resources: [deps.userPool.userPoolArn, deps.adminPool.userPoolArn],
@@ -244,6 +246,10 @@ export function buildApi(stack: Stack, deps: {
     const r = adminRes.addResource(name);
     r.addMethod('GET', adminInteg, adminOpts);
     r.addMethod('POST', adminInteg, adminOpts);
+    if (name === 'users') {
+      r.addMethod('PATCH', adminInteg, adminOpts);
+      r.addMethod('DELETE', adminInteg, adminOpts);
+    }
   }
   return { api, expireDlq };
 }

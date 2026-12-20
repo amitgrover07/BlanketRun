@@ -5,9 +5,11 @@ import org.blanketrun.common.LocalDynamo;
 import org.junit.jupiter.api.*;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 import software.amazon.awssdk.services.dynamodb.model.GetItemRequest;
+import software.amazon.awssdk.services.dynamodb.model.UpdateItemRequest;
 
 import java.util.Map;
 
+import static org.blanketrun.common.Av.n;
 import static org.blanketrun.common.Av.s;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -67,5 +69,42 @@ class AdminServiceTest {
     svc.createShelter("org2", "del", "SH3", "C", "GENERAL");
     assertEquals(2, svc.listShelters("org1").size());
     assertEquals(1, svc.listShelters("org2").size());
+  }
+
+  @Test void upsertVolunteerPreservesActiveClaimsAndRejectsCrossOrg() {
+    svc.upsertVolunteerRecord("org1", "sub-v1", 4, "v1@example.com");
+    assertEquals("4", get(runs, "VOL#sub-v1").get("maxClaims").n());
+    assertEquals("0", get(runs, "VOL#sub-v1").get("activeClaims").n());
+
+    // Simulate an active claim, then upsert maxClaims -> activeClaims must stay 1
+    db.client().updateItem(UpdateItemRequest.builder().tableName(runs)
+        .key(Map.of("PK", s("VOL#sub-v1"), "SK", s("META")))
+        .updateExpression("SET activeClaims = :a")
+        .expressionAttributeValues(Map.of(":a", n(1)))
+        .build());
+    svc.upsertVolunteerRecord("org1", "sub-v1", 7, "v1@example.com");
+    var vol = get(runs, "VOL#sub-v1");
+    assertEquals("7", vol.get("maxClaims").n());
+    assertEquals("1", vol.get("activeClaims").n());
+
+    var err = assertThrows(ApiError.class, () -> svc.upsertVolunteerRecord("org2", "sub-v1", 2, "x@example.com"));
+    assertEquals(403, err.status);
+  }
+
+  @Test void deleteVolunteerIfIdleRespectsActiveClaimsAndOrg() {
+    svc.createVolunteerRecord("org1", "sub-idle", 3, "idle@example.com");
+    assertFalse(svc.deleteVolunteerIfIdle("sub-idle", "org2"));
+    assertFalse(get(runs, "VOL#sub-idle").isEmpty());
+    assertTrue(svc.deleteVolunteerIfIdle("sub-idle", "org1"));
+    assertTrue(get(runs, "VOL#sub-idle").isEmpty());
+
+    svc.createVolunteerRecord("org1", "sub-busy", 3, "busy@example.com");
+    db.client().updateItem(UpdateItemRequest.builder().tableName(runs)
+        .key(Map.of("PK", s("VOL#sub-busy"), "SK", s("META")))
+        .updateExpression("SET activeClaims = :a")
+        .expressionAttributeValues(Map.of(":a", n(2)))
+        .build());
+    assertFalse(svc.deleteVolunteerIfIdle("sub-busy", "org1"));
+    assertFalse(get(runs, "VOL#sub-busy").isEmpty());
   }
 }

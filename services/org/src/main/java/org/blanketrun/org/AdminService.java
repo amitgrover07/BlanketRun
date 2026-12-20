@@ -58,6 +58,59 @@ public class AdminService {
   }
 
   /**
+   * Ensure a VOL# record exists for a user assigned to VOLUNTEER, or update maxClaims/email on an
+   * existing record without clobbering their activeClaims counter.
+   */
+  public void upsertVolunteerRecord(String orgId, String sub, int maxClaims, String email) {
+    var key = Map.of("PK", s("VOL#" + sub), "SK", s("META"));
+    var existing = ddb.getItem(GetItemRequest.builder().tableName(runsTable).consistentRead(true).key(key).build());
+    if (!existing.hasItem() || existing.item().isEmpty()) {
+      createVolunteerRecord(orgId, sub, maxClaims, email);
+      return;
+    }
+    var curOrg = existing.item().get("orgId");
+    if (curOrg == null || !orgId.equals(curOrg.s())) {
+      throw new ApiError(403, "FORBIDDEN", "Volunteer record belongs to another org");
+    }
+    boolean hasEmail = email != null && !email.isBlank();
+    var vals = new java.util.HashMap<String, AttributeValue>();
+    vals.put(":o", s(orgId));
+    vals.put(":m", n(maxClaims));
+    String expr = "SET maxClaims = :m";
+    if (hasEmail) {
+      vals.put(":e", s(email));
+      expr += ", email = :e";
+    }
+    ddb.updateItem(UpdateItemRequest.builder().tableName(runsTable).key(key)
+        .updateExpression(expr)
+        .conditionExpression("orgId = :o")
+        .expressionAttributeValues(vals)
+        .build());
+  }
+
+  /**
+   * Remove VOL#<sub> only when activeClaims == 0. If the user still has active leases, keep the
+   * record so ExpireService/ReleaseService can decrement activeClaims without failing.
+   */
+  public boolean deleteVolunteerIfIdle(String sub, String orgId) {
+    if (sub == null || sub.isBlank() || orgId == null || orgId.isBlank()) return false;
+    var key = Map.of("PK", s("VOL#" + sub), "SK", s("META"));
+    var existing = ddb.getItem(GetItemRequest.builder().tableName(runsTable).consistentRead(true).key(key).build());
+    if (!existing.hasItem() || existing.item().isEmpty()) return false;
+    var curOrg = existing.item().get("orgId");
+    if (curOrg == null || !orgId.equals(curOrg.s())) return false;
+    try {
+      ddb.deleteItem(DeleteItemRequest.builder().tableName(runsTable).key(key)
+          .conditionExpression("orgId = :o AND activeClaims = :z")
+          .expressionAttributeValues(Map.of(":o", s(orgId), ":z", n(0)))
+          .build());
+      return true;
+    } catch (ConditionalCheckFailedException e) {
+      return false;
+    }
+  }
+
+  /**
    * orgId that owns SHELTER#shelterId/META, or null if no such shelter exists. Consistent read so a
    * shelter created moments earlier is visible. Used to reject binding a SHELTER user to a shelter
    * that belongs to another tenant (or does not exist) - a cross-tenant IDOR guard.
