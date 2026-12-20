@@ -120,7 +120,7 @@ They sign in, are prompted to set their own password, and are already APPROVED i
 
 1. Choose an **Item type** (BLANKET, JACKET, SWEATER, ...).
 2. Enter a **Size** (e.g. ADULT), a **Quantity requested**, and an **Urgency**
-   (TONIGHT / 48H / WEEK).
+   (TONIGHT / 48H / WEEK). **TONIGHT** (due by midnight IST) is only selectable **before 4 PM IST**.
 3. Click **Post need**. A green confirmation shows the new need id.
 
 **Your needs** (table)
@@ -140,10 +140,15 @@ some but not all have arrived it is highlighted ("N left"). When receipts **meet
 requested quantity the need flips to **FULFILLED** automatically and drops off the org-wide open-needs
 board, so leads and volunteers stop seeing an already-met need.
 
-**Age / SLA warning.** Each open need is given a time window from when it was posted - **TONIGHT = 24h,
-48H = 48h, WEEK = 7 days**. The badge counts down ("5h left"); it turns **amber** when the need is
-close to its deadline ("expiring"), and **red** once the window has passed ("N over" - time surpassed),
-and the whole row is tinted. Use it to chase needs that are running late.
+**Age / SLA warning.** Each open need has a deadline: **TONIGHT is due by midnight IST** (00:00) of the
+day it was posted; **48H = 48h** and **WEEK = 7 days** from when it was posted. The badge counts down
+("5h left"); it turns **amber** when the need is close to its deadline ("expiring"), and **red** once the
+deadline has passed ("N over" - time surpassed), and the whole row is tinted. Use it to chase needs that
+are running late.
+
+> **TONIGHT cutoff.** Because a TONIGHT need is due by midnight IST, it can only be **posted before
+> 4 PM IST** - after that the TONIGHT option is disabled (and the API rejects it) so no one promises a
+> same-night delivery with too little time left; use **48H** instead.
 
 Click **Refresh** to pull the latest.
 

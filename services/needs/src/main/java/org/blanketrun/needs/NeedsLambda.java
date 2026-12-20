@@ -55,6 +55,13 @@ public class NeedsLambda implements RequestHandler<APIGatewayProxyRequestEvent, 
       String shelterOrg = service.shelterOrg(b.shelterId());
       if (shelterOrg == null) throw new ApiError(404, "UNKNOWN_SHELTER", "No such shelter");
       if (!shelterOrg.equals(orgId)) throw new ApiError(403, "FORBIDDEN", "Different organisation");
+      // TONIGHT is due by IST midnight; reject it past the 4 PM IST cutoff (too little SLA left).
+      // Mirrors the UI so the rule holds for direct API calls too. (tonightAllowed is unit-tested.)
+      if ("TONIGHT".equals(b.urgency())
+          && !NeedsService.tonightAllowed(java.time.ZonedDateTime.now(NeedsService.IST)))
+        throw new ApiError(422, "TONIGHT_CUTOFF",
+            "TONIGHT needs can only be posted before " + NeedsService.TONIGHT_CUTOFF_HOUR
+                + ":00 IST; use 48H or WEEK.");
       var events = service.postNeeds(new PostNeedsCommand(b.shelterId(), orgId, cityId,
           List.of(new NeedLine(b.itemType(), b.size(), b.requested(), b.urgency()))));
       return Http.json(201, Map.of("needIds", events.stream().map(NeedEventPayload::needId).toList()));

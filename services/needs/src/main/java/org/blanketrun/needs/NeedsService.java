@@ -6,6 +6,8 @@ import org.blanketrun.common.Ulid;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.*;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.*;
 import static org.blanketrun.common.Av.*;
 
@@ -13,7 +15,16 @@ public class NeedsService {
   private final DynamoDbClient ddb;
   private final String table;
 
+  /** TONIGHT needs are due by IST midnight, so they may only be posted before this IST hour. */
+  static final ZoneId IST = ZoneId.of("Asia/Kolkata");
+  static final int TONIGHT_CUTOFF_HOUR = 16; // 4 PM IST
+
   public NeedsService(DynamoDbClient ddb, String table) { this.ddb = ddb; this.table = table; }
+
+  /** Whether a TONIGHT need may be posted at the given IST time (only before the 4 PM cutoff). */
+  static boolean tonightAllowed(ZonedDateTime nowIst) {
+    return nowIst.getHour() < TONIGHT_CUTOFF_HOUR;
+  }
 
   /** Priority rank so GSI1SK sorts ascending into urgency order (TONIGHT first), then by time. */
   static String urgencyRank(String urgency) {

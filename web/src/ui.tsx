@@ -77,10 +77,37 @@ export function isPartial(n: Need): boolean {
   return recv > 0 && recv < (n.requested ?? 0);
 }
 
-/** Hours a need has to be fulfilled, by urgency. Drives the on-screen SLA/age warning. */
+// --- IST (Asia/Kolkata, fixed UTC+5:30, no DST) time rules for the TONIGHT urgency ---
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+/** A TONIGHT need can only be posted before this IST hour (so there is a healthy SLA to midnight). */
+export const TONIGHT_CUTOFF_HOUR_IST = 16; // 4 PM IST
+
+/** Read a Date's IST wall clock by shifting into IST and using the UTC* getters. */
+function toIstParts(d: Date): Date { return new Date(d.getTime() + IST_OFFSET_MS); }
+
+/** The instant of the next IST midnight (00:00) ending the IST calendar day that `d` falls in. */
+export function endOfIstDay(d: Date): Date {
+  const ist = toIstParts(d);
+  const nextMidnightUtcWall = Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate() + 1, 0, 0, 0, 0);
+  return new Date(nextMidnightUtcWall - IST_OFFSET_MS);
+}
+
+/** The 4 PM IST cutoff instant for the IST day that `now` falls in. */
+export function tonightCutoff(now: Date = new Date()): Date {
+  const ist = toIstParts(now);
+  const cutoffUtcWall = Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate(), TONIGHT_CUTOFF_HOUR_IST, 0, 0, 0);
+  return new Date(cutoffUtcWall - IST_OFFSET_MS);
+}
+
+/** Whether a TONIGHT need may be posted right now (only before the 4 PM IST cutoff). */
+export function canPostTonight(now: Date = new Date()): boolean {
+  return now.getTime() < tonightCutoff(now).getTime();
+}
+
+/** Fixed-window hours for 48H / WEEK (TONIGHT uses the IST-midnight deadline instead). */
 export function slaHours(u?: string): number {
-  if (u === 'TONIGHT') return 24;   // same night
   if (u === '48H') return 48;       // two days
+  if (u === 'TONIGHT') return 24;   // nominal only; real deadline is IST midnight (endOfIstDay)
   return 24 * 7;                    // WEEK (default)
 }
 
@@ -89,7 +116,7 @@ export type SlaState = 'OK' | 'SOON' | 'OVERDUE';
 export interface Sla {
   state: SlaState;
   label: string;          // e.g. "2d left", "5h left", "1d over"
-  deadline: Date | null;  // createdAt + window, null when createdAt missing/bad
+  deadline: Date | null;  // deadline instant, null when createdAt missing/bad
 }
 
 /** Short human duration, hours under 48 then days. */
@@ -101,19 +128,21 @@ function fmtDur(ms: number): string {
 }
 
 /**
- * Time-to-deadline for a need from its createdAt + urgency window.
- * OVERDUE = past deadline (time surpassed). SOON = inside the last 25% of the
- * window (min 6h) - "expiring". `now` is injectable for testing.
+ * Time-to-deadline for a need. TONIGHT is due at **IST midnight** of the day it was posted; 48H / WEEK
+ * are createdAt + a fixed window. OVERDUE = past deadline (time surpassed). SOON = inside the last 25%
+ * of the span (min 6h) - "expiring". `now` is injectable for testing.
  */
 export function needSla(n: Need, now: Date = new Date()): Sla {
   if (!n.createdAt) return { state: 'OK', label: '-', deadline: null };
   const created = new Date(n.createdAt);
   if (isNaN(created.getTime())) return { state: 'OK', label: '-', deadline: null };
-  const windowMs = slaHours(n.urgency) * 3_600_000;
-  const deadline = new Date(created.getTime() + windowMs);
+  const deadline = n.urgency === 'TONIGHT'
+    ? endOfIstDay(created)
+    : new Date(created.getTime() + slaHours(n.urgency) * 3_600_000);
+  const spanMs = Math.max(1, deadline.getTime() - created.getTime());
   const msLeft = deadline.getTime() - now.getTime();
   if (msLeft < 0) return { state: 'OVERDUE', label: `${fmtDur(-msLeft)} over`, deadline };
-  const soonMs = Math.max(windowMs * 0.25, 6 * 3_600_000);
+  const soonMs = Math.max(spanMs * 0.25, 6 * 3_600_000);
   const state: SlaState = msLeft <= soonMs ? 'SOON' : 'OK';
   return { state, label: `${fmtDur(msLeft)} left`, deadline };
 }

@@ -100,6 +100,17 @@ class NeedsServiceTest {
     assertNotNull(need.get("GSI1PK"));                     // still on org open-needs board
   }
 
+  @Test void tonightAllowedOnlyBeforeFourPmIst() {
+    var day = java.time.LocalDate.of(2025, 1, 10);
+    java.util.function.BiFunction<Integer, Integer, java.time.ZonedDateTime> ist =
+        (h, m) -> java.time.ZonedDateTime.of(day, java.time.LocalTime.of(h, m), NeedsService.IST);
+    assertTrue(NeedsService.tonightAllowed(ist.apply(0, 0)));    // just after midnight
+    assertTrue(NeedsService.tonightAllowed(ist.apply(9, 0)));    // morning
+    assertTrue(NeedsService.tonightAllowed(ist.apply(15, 59)));  // 3:59 PM - still allowed
+    assertFalse(NeedsService.tonightAllowed(ist.apply(16, 0)));  // 4:00 PM - cutoff
+    assertFalse(NeedsService.tonightAllowed(ist.apply(20, 0)));  // evening - blocked
+  }
+
   @Test void fullReceiptFulfillsAndDropsOffBoard() {
     var posted = svc.postNeeds(new PostNeedsCommand("sh1", "org1", "del",
         List.of(new NeedLine("BLANKET", "ADULT", 25, "TONIGHT"))));

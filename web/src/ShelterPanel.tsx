@@ -1,13 +1,14 @@
 import { useEffect, useState, useCallback } from 'react';
 import { apiFetch } from './api';
 import { UserInfo } from './session';
-import { Card, Msg, errText, ITEM_TYPES, URGENCIES, UrgencyBadge, SlaBadge, needSla, remainingOf, isPartial, sortNeeds, listFrom, Need } from './ui';
+import { Card, Msg, errText, ITEM_TYPES, URGENCIES, UrgencyBadge, SlaBadge, needSla, remainingOf, isPartial, canPostTonight, TONIGHT_CUTOFF_HOUR_IST, sortNeeds, listFrom, Need } from './ui';
 
 export default function ShelterPanel({ user, onChange }: { user: UserInfo; onChange?: () => void }) {
   const [itemType, setItemType] = useState('BLANKET');
   const [size, setSize] = useState('ADULT');
   const [requested, setRequested] = useState(10);
-  const [urgency, setUrgency] = useState('TONIGHT');
+  const tonightAllowed = canPostTonight();
+  const [urgency, setUrgency] = useState(tonightAllowed ? 'TONIGHT' : '48H');
   const [needs, setNeeds] = useState<Need[]>([]);
   const [recv, setRecv] = useState<Record<string, string>>({}); // per-row receive qty
   const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
@@ -27,6 +28,11 @@ export default function ShelterPanel({ user, onChange }: { user: UserInfo; onCha
 
   async function post(e: React.FormEvent) {
     e.preventDefault();
+    if (urgency === 'TONIGHT' && !canPostTonight()) {
+      setMsg({ kind: 'err', text: `TONIGHT needs must be posted before ${TONIGHT_CUTOFF_HOUR_IST}:00 IST (4 PM). It is past the cutoff - choose 48H or WEEK.` });
+      setUrgency('48H');
+      return;
+    }
     setBusy(true); setMsg(null);
     try {
       const res = await apiFetch<{ needIds: string[] }>('/needs', {
@@ -86,8 +92,17 @@ export default function ShelterPanel({ user, onChange }: { user: UserInfo; onCha
               onChange={(e) => setRequested(Number(e.target.value))} />
             <label>Urgency</label>
             <select value={urgency} onChange={(e) => setUrgency(e.target.value)}>
-              {URGENCIES.map((u) => <option key={u}>{u}</option>)}
+              {URGENCIES.map((u) => (
+                <option key={u} value={u} disabled={u === 'TONIGHT' && !tonightAllowed}>
+                  {u}{u === 'TONIGHT' && !tonightAllowed ? ' (after 4 PM IST - unavailable)' : ''}
+                </option>
+              ))}
             </select>
+            {!tonightAllowed && (
+              <div className="sub" style={{ marginTop: 4 }}>
+                TONIGHT closes at {TONIGHT_CUTOFF_HOUR_IST}:00 IST (needs due by midnight IST). Use 48H or WEEK now.
+              </div>
+            )}
             <button className="row" disabled={busy}>{busy ? 'Posting...' : 'Post need'}</button>
           </form>
           <Msg m={msg} />
@@ -98,7 +113,7 @@ export default function ShelterPanel({ user, onChange }: { user: UserInfo; onCha
             <li>Post a need - it shows below and on the org board.</li>
             <li>When items arrive, enter the count and click <b>Receive</b>; "Recv" and the dashboard update.</li>
             <li>No longer needed? <b>Cancel</b> removes it from every board.</li>
-            <li>Urgency <b>TONIGHT</b> is shown in red and sorts to the top.</li>
+            <li>Urgency <b>TONIGHT</b> is shown in red and sorts to the top. It is due by <b>midnight IST</b> and can only be posted before <b>4 PM IST</b>.</li>
           </ul>
         </Card>
       </div>

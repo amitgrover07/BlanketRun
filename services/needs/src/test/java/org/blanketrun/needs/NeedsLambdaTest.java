@@ -30,8 +30,10 @@ class NeedsLambdaTest {
   }
 
   @Test void shelterPostsNeed201() {
+    // Uses 48H (not TONIGHT) so this happy-path assertion is independent of the wall clock - TONIGHT
+    // is rejected after the 4 PM IST cutoff (that rule is covered by NeedsServiceTest.tonightAllowed*).
     var r = lambda.handleRequest(req(shelter("s1"),
-        "{\"shelterId\":\"s1\",\"itemType\":\"BLANKET\",\"size\":\"ADULT\",\"requested\":25,\"urgency\":\"TONIGHT\"}"), null);
+        "{\"shelterId\":\"s1\",\"itemType\":\"BLANKET\",\"size\":\"ADULT\",\"requested\":25,\"urgency\":\"48H\"}"), null);
     assertEquals(201, r.getStatusCode());
     assertTrue(r.getBody().contains("needIds"));
   }
