@@ -104,6 +104,8 @@ WEB_URL="$(rd 'custom.webUrl')"
 API_URL="$(rd 'custom.apiUrl')"
 POOL_ID="$(rd 'auth.user_pool_id')"
 CLIENT_ID="$(rd 'auth.user_pool_client_id')"
+ADMIN_POOL_ID="$(rd 'custom.adminUserPoolId')"
+ADMIN_CLIENT_ID="$(rd 'custom.adminUserPoolClientId')"
 
 echo "building web UI..."
 # Reproducible install from the committed web lock; --ignore-scripts limits install-time exec
@@ -113,7 +115,7 @@ echo "building web UI..."
     || npm install --ignore-scripts --no-audit --no-fund --no-progress; } && npm run build )
 # Runtime config (Cognito + API) written AFTER the build so the bundle is environment-agnostic.
 cat > web/dist/config.json <<JSON
-{"apiUrl":"$API_URL","userPoolId":"$POOL_ID","userPoolClientId":"$CLIENT_ID","region":"$AWS_REGION"}
+{"apiUrl":"$API_URL","userPoolId":"$POOL_ID","userPoolClientId":"$CLIENT_ID","adminUserPoolId":"$ADMIN_POOL_ID","adminUserPoolClientId":"$ADMIN_CLIENT_ID","region":"$AWS_REGION"}
 JSON
 aws s3 sync web/dist "s3://$WEB_BUCKET" --delete --region "$AWS_REGION"
 aws cloudfront create-invalidation --distribution-id "$WEB_DIST" --paths '/*' --region "$AWS_REGION" >/dev/null

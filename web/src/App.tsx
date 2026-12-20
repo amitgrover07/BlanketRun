@@ -6,12 +6,14 @@ import ShelterPanel from './ShelterPanel';
 import LeadPanel from './LeadPanel';
 import VolunteerPanel from './VolunteerPanel';
 import AdminPanel from './AdminPanel';
-import MfaSetup from './MfaSetup';
 import { currentUser, hasGroup, UserInfo } from './session';
+import { AppConfig } from './config';
+import { AuthMode, configureAuth, getMode, setMode, adminPoolAvailable } from './amplify';
 
-export default function App() {
+export default function App({ cfg }: { cfg: AppConfig }) {
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState<UserInfo | null>(null);
+  const [mode, setModeState] = useState<AuthMode>(getMode());
   const [tick, setTick] = useState(0);
   const bump = useCallback(() => setTick((t) => t + 1), []);
 
@@ -29,8 +31,22 @@ export default function App() {
 
   useEffect(() => { load(); }, [load]);
 
+  // Switch Cognito pools on the login screen (staff <-> admin). Reconfigures Amplify before any auth.
+  const switchMode = useCallback((m: AuthMode) => {
+    setMode(m); configureAuth(cfg, m); setModeState(m);
+  }, [cfg]);
+
+  // Sign out, then always return to the main (staff) pool so the next visitor sees the staff login.
+  const doSignOut = useCallback(async () => {
+    try { await signOut(); } catch { /* ignore */ }
+    switchMode('main');
+    load();
+  }, [switchMode, load]);
+
   if (loading) return <p className="center-note">Loading…</p>;
-  if (!user) return <Login onSignedIn={load} />;
+  if (!user) return (
+    <Login onSignedIn={load} mode={mode} onSwitchMode={switchMode} adminAvailable={adminPoolAvailable(cfg)} />
+  );
 
   const role = user.groups[0] ?? 'NONE';
   const approved = user.status === 'APPROVED';
@@ -44,7 +60,7 @@ export default function App() {
           {user.orgId && <> · org {user.orgId}</>}
           {' '}
           <button className="ghost" style={{ marginLeft: 10, padding: '4px 10px' }}
-            onClick={async () => { await signOut(); load(); }}>Sign out</button>
+            onClick={doSignOut}>Sign out</button>
         </div>
       </header>
 
@@ -61,11 +77,8 @@ export default function App() {
         {hasGroup(user, 'LEAD') && <LeadPanel user={user} onChange={bump} />}
         {hasGroup(user, 'VOLUNTEER') && <VolunteerPanel user={user} onChange={bump} />}
         {hasGroup(user, 'ADMIN') && <AdminPanel user={user} />}
-        {/* MFA enrollment: required to gain admin access (pre-token trigger strips ADMIN until TOTP
-            is enrolled). Offered to every signed-in user; harmless/optional for non-admins. */}
-        <MfaSetup email={user.email} onReauth={load} />
         {role === 'NONE' && (
-          <div className="card"><h2>No role</h2><div className="sub">This account is in no group, or your admin access needs MFA. Enroll an authenticator app above, then sign out and back in. Otherwise an admin must add this account to a group.</div></div>
+          <div className="card"><h2>No role</h2><div className="sub">This account is in no group. An admin must add it to SHELTER, LEAD, or VOLUNTEER.</div></div>
         )}
       </div>
     </>

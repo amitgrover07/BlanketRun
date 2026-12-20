@@ -42,6 +42,7 @@ export function buildAuth(stack: Stack) {
 
 export function buildApi(stack: Stack, deps: {
   userPool: cognito.IUserPool;
+  adminPool: cognito.IUserPool;
   runsTable: ddb.ITableV2;
   needsTable: ddb.ITableV2;
   inventoryTable: ddb.ITableV2;
@@ -162,7 +163,10 @@ export function buildApi(stack: Stack, deps: {
       NEEDS_TABLE: deps.needsTable.tableName,
       INVENTORY_TABLE: deps.inventoryTable.tableName,
       RUNS_TABLE: deps.runsTable.tableName,
+      // Non-admin users (SHELTER/LEAD/VOLUNTEER) are provisioned in the main pool; ADMIN users in the
+      // separate MFA-REQUIRED admin pool. The handler picks the pool by role.
       USER_POOL_ID: deps.userPool.userPoolId,
+      ADMIN_USER_POOL_ID: deps.adminPool.userPoolId,
     },
   });
   deps.needsTable.grantReadWriteData(adminFn);
@@ -174,7 +178,8 @@ export function buildApi(stack: Stack, deps: {
       'cognito-idp:AdminAddUserToGroup', 'cognito-idp:AdminUpdateUserAttributes',
       'cognito-idp:AdminGetUser', 'cognito-idp:AdminListGroupsForUser', 'cognito-idp:ListUsers',
     ],
-    resources: [deps.userPool.userPoolArn],
+    // Both pools: main pool for operational roles, admin pool for ADMIN users.
+    resources: [deps.userPool.userPoolArn, deps.adminPool.userPoolArn],
   }));
   const adminAlias = new lambda.Alias(stack, 'AdminFnAlias', { aliasName: 'live', version: adminFn.currentVersion });
 
@@ -192,6 +197,12 @@ export function buildApi(stack: Stack, deps: {
     cognitoUserPools: [deps.userPool],
   });
   const opts = { authorizer, authorizationType: apigw.AuthorizationType.COGNITO };
+  // The /admin routes are authorized ONLY by the admin pool, so a main-pool token can never reach
+  // them regardless of its claims. The admin pool is MFA REQUIRED, so these tokens are MFA-authed.
+  const adminAuthorizer = new apigw.CognitoUserPoolsAuthorizer(stack, 'AdminAuthz', {
+    cognitoUserPools: [deps.adminPool],
+  });
+  const adminOpts = { authorizer: adminAuthorizer, authorizationType: apigw.AuthorizationType.COGNITO };
   const integ = (a: { alias: lambda.Alias }) => new apigw.LambdaIntegration(a.alias);
 
   // Run lifecycle (arch §7 state machine). Claim is the single-winner atomic bundle claim.
@@ -218,13 +229,14 @@ export function buildApi(stack: Stack, deps: {
   bundlesRes.addMethod('POST', integ(inventory), opts);                       // LEAD (register supply)
   bundlesRes.addMethod('GET', integ(bundleBoard), opts);                      // VOLUNTEER (available board)
 
-  // Admin console: provision the tenant (ADMIN only; role enforced in the handler).
+  // Admin console: provision the tenant. Authorized by the admin pool (MFA REQUIRED) only; the
+  // handler still re-checks the ADMIN group and pins orgId from the token.
   const adminInteg = new apigw.LambdaIntegration(adminAlias);
   const adminRes = api.root.addResource('admin');
   for (const name of ['shelters', 'points', 'users']) {
     const r = adminRes.addResource(name);
-    r.addMethod('GET', adminInteg, opts);
-    r.addMethod('POST', adminInteg, opts);
+    r.addMethod('GET', adminInteg, adminOpts);
+    r.addMethod('POST', adminInteg, adminOpts);
   }
   return { api, expireDlq };
 }

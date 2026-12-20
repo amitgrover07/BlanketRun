@@ -22,11 +22,12 @@ import java.util.*;
  * pinned to the calling admin's OWN orgId from the JWT, so one org's admin can never touch another
  * org's registry or create users in another tenant.
  *
- * ADMIN-MFA: enforced by the pre-token-generation trigger (PreTokenGenLambda) which withholds the
- * ADMIN group claim unless the user has TOTP enrolled. This handler additionally re-checks the ADMIN
- * group on every request (Auth.requireGroup), so an admin without MFA has no ADMIN claim and is
- * rejected here. New users are given a server-generated TEMPORARY password (force-change at first
- * sign-in); no caller-supplied password is accepted.
+ * ADMIN-MFA: admins live in a SEPARATE Cognito user pool with MFA REQUIRED (amplify/stacks/admin-auth.ts).
+ * The API Gateway admin authorizer accepts ONLY admin-pool tokens for /admin, and that pool forces a
+ * second factor at every sign-in, so every request here comes from a provably MFA-authenticated admin
+ * session. This handler still re-checks the ADMIN group and pins orgId/cityId from the token.
+ * Provisioning writes ADMIN users to the admin pool and all other roles to the main pool; new users get
+ * a server-generated TEMPORARY password (force-change at first sign-in), never a caller-supplied one.
  */
 public class AdminLambda implements RequestHandler<APIGatewayProxyRequestEvent, APIGatewayProxyResponseEvent> {
   private static final ObjectMapper JSON = new ObjectMapper();
@@ -35,14 +36,15 @@ public class AdminLambda implements RequestHandler<APIGatewayProxyRequestEvent, 
 
   private final AdminService admin;
   private final CognitoIdentityProviderClient cog;
-  private final String poolId;
+  private final String poolId;        // main pool: SHELTER / LEAD / VOLUNTEER
+  private final String adminPoolId;   // separate MFA-REQUIRED pool: ADMIN users
 
   record ShelterBody(String shelterId, String name, String type, String cityId) {}
   record PointBody(String pointId, String name, String pointCode, String cityId) {}
   record UserBody(String email, String role, String shelterId, Integer maxClaims, String cityId) {}
 
-  public AdminLambda(AdminService admin, CognitoIdentityProviderClient cog, String poolId) {
-    this.admin = admin; this.cog = cog; this.poolId = poolId;
+  public AdminLambda(AdminService admin, CognitoIdentityProviderClient cog, String poolId, String adminPoolId) {
+    this.admin = admin; this.cog = cog; this.poolId = poolId; this.adminPoolId = adminPoolId;
   }
 
   public AdminLambda() {
@@ -51,7 +53,11 @@ public class AdminLambda implements RequestHandler<APIGatewayProxyRequestEvent, 
         System.getenv("INVENTORY_TABLE"), System.getenv("RUNS_TABLE"));
     this.cog = CognitoIdentityProviderClient.builder().httpClient(UrlConnectionHttpClient.create()).build();
     this.poolId = System.getenv("USER_POOL_ID");
+    this.adminPoolId = System.getenv("ADMIN_USER_POOL_ID");
   }
+
+  /** The pool a user of the given role is provisioned in: ADMINs live in the MFA-required admin pool. */
+  private String poolForRole(String role) { return "ADMIN".equals(role) ? adminPoolId : poolId; }
 
   @Override
   public APIGatewayProxyResponseEvent handleRequest(APIGatewayProxyRequestEvent req, Context ctx) {
@@ -118,14 +124,16 @@ public class AdminLambda implements RequestHandler<APIGatewayProxyRequestEvent, 
     }
     String email = b.email().trim();
     String cityId = city(adminCity, b.cityId());
+    // ADMINs are provisioned in the separate MFA-REQUIRED admin pool; everyone else in the main pool.
+    final String targetPool = poolForRole(b.role());
     // Server-generated temporary password only - never caller-supplied. Set non-permanent so Cognito
-    // forces the user to choose their own password at first sign-in (handled in Login.tsx).
+    // forces a new password at first sign-in (Login.tsx); the admin pool additionally forces TOTP setup.
     String password = generatePassword();
     int maxClaims = b.maxClaims() == null ? 3 : Math.max(1, Math.min(20, b.maxClaims()));
 
     // 1) create (or fail if the email already exists), suppressing Cognito's invite email
     try {
-      cog.adminCreateUser(r -> r.userPoolId(poolId).username(email).messageAction(MessageActionType.SUPPRESS)
+      cog.adminCreateUser(r -> r.userPoolId(targetPool).username(email).messageAction(MessageActionType.SUPPRESS)
           .userAttributes(
               AttributeType.builder().name("email").value(email).build(),
               AttributeType.builder().name("email_verified").value("true").build()));
@@ -133,18 +141,18 @@ public class AdminLambda implements RequestHandler<APIGatewayProxyRequestEvent, 
       throw new ApiError(409, "USER_EXISTS", "A user with that email already exists");
     }
     // 2) temporary password (force-change at first sign-in), 3) group, 4) tenant + approval attrs
-    cog.adminSetUserPassword(r -> r.userPoolId(poolId).username(email).password(password).permanent(false));
-    cog.adminAddUserToGroup(r -> r.userPoolId(poolId).username(email).groupName(b.role()));
+    cog.adminSetUserPassword(r -> r.userPoolId(targetPool).username(email).password(password).permanent(false));
+    cog.adminAddUserToGroup(r -> r.userPoolId(targetPool).username(email).groupName(b.role()));
     var attrs = new ArrayList<AttributeType>(List.of(
         AttributeType.builder().name("custom:orgId").value(orgId).build(),
         AttributeType.builder().name("custom:cityId").value(cityId).build(),
         AttributeType.builder().name("custom:status").value("APPROVED").build()));
     if (shelterId != null)
       attrs.add(AttributeType.builder().name("custom:shelterId").value(shelterId).build());
-    cog.adminUpdateUserAttributes(r -> r.userPoolId(poolId).username(email).userAttributes(attrs));
+    cog.adminUpdateUserAttributes(r -> r.userPoolId(targetPool).username(email).userAttributes(attrs));
 
     // 5) volunteer bookkeeping record (keyed by Cognito sub) so claims can check the claim limit
-    String sub = subOf(email);
+    String sub = subOf(targetPool, email);
     if ("VOLUNTEER".equals(b.role()) && sub != null) admin.createVolunteerRecord(orgId, sub, maxClaims);
 
     var out = new LinkedHashMap<String, Object>();
@@ -153,12 +161,19 @@ public class AdminLambda implements RequestHandler<APIGatewayProxyRequestEvent, 
     return Http.json(201, out);
   }
 
+  /** People in the org across BOTH pools: operational roles (main) and admins (admin pool). */
   private List<Map<String, Object>> listUsers(String orgId) {
     var out = new ArrayList<Map<String, Object>>();
+    listUsersInPool(poolId, orgId, out);
+    listUsersInPool(adminPoolId, orgId, out);
+    return out;
+  }
+
+  private void listUsersInPool(String pool, String orgId, List<Map<String, Object>> out) {
     String token = null;
     do {
       final String t = token;
-      var res = cog.listUsers(r -> { r.userPoolId(poolId).limit(60); if (t != null) r.paginationToken(t); });
+      var res = cog.listUsers(r -> { r.userPoolId(pool).limit(60); if (t != null) r.paginationToken(t); });
       for (var u : res.users()) {
         Map<String, String> a = new HashMap<>();
         for (var at : u.attributes()) a.put(at.name(), at.value());
@@ -168,24 +183,23 @@ public class AdminLambda implements RequestHandler<APIGatewayProxyRequestEvent, 
         o.put("status", a.getOrDefault("custom:status", "-"));
         o.put("shelterId", a.getOrDefault("custom:shelterId", ""));
         o.put("enabled", u.enabled());
-        o.put("groups", groupsOf(u.username()));
+        o.put("groups", groupsOf(pool, u.username()));
         out.add(o);
       }
       token = res.paginationToken();
     } while (token != null);
-    return out;
   }
 
-  private List<String> groupsOf(String username) {
+  private List<String> groupsOf(String pool, String username) {
     try {
-      return cog.adminListGroupsForUser(r -> r.userPoolId(poolId).username(username))
+      return cog.adminListGroupsForUser(r -> r.userPoolId(pool).username(username))
           .groups().stream().map(GroupType::groupName).toList();
     } catch (Exception e) { return List.of(); }
   }
 
-  private String subOf(String email) {
+  private String subOf(String pool, String email) {
     try {
-      return cog.adminGetUser(r -> r.userPoolId(poolId).username(email)).userAttributes().stream()
+      return cog.adminGetUser(r -> r.userPoolId(pool).username(email)).userAttributes().stream()
           .filter(a -> a.name().equals("sub")).map(AttributeType::value).findFirst().orElse(null);
     } catch (Exception e) { return null; }
   }

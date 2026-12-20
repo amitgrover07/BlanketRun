@@ -9,7 +9,7 @@ import { buildIntakeTable, buildIntakeService } from './stacks/intake-service';
 import { buildNotifTable, buildNotificationService } from './stacks/notification-service';
 import { buildEventBackbone } from './stacks/events-stack';
 import { buildApi } from './stacks/api-stack';
-import { buildAdminMfaTrigger } from './stacks/auth-trigger';
+import { buildAdminPool } from './stacks/admin-auth';
 import { buildObservability } from './stacks/observability-stack';
 import { buildHosting } from './stacks/hosting-stack';
 
@@ -25,13 +25,11 @@ const userPool = backend.auth.resources.userPool;
 // (AdminUpdateUserAttributes) sets them. Restrict the generated client's write attributes to email.
 backend.auth.resources.cfnResources.cfnUserPoolClient.writeAttributes = ['email'];
 
-// ADMIN-MFA enforcement: a pre-token-generation trigger withholds the ADMIN group claim unless the
-// user has TOTP enrolled (amplify/auth/resource.ts note). Admin routes are gated on the ADMIN claim,
-// so an admin without MFA cannot act. Runs in its own stack to keep the trigger wiring isolated.
-const authTriggerStack = backend.createStack('AuthTriggerStack');
-buildAdminMfaTrigger(authTriggerStack, {
-  cfnUserPool: backend.auth.resources.cfnResources.cfnUserPool,
-});
+// --- Admin identity: a SEPARATE user pool with MFA REQUIRED. Administrators never live in the main
+// pool, so every admin session is provably MFA-authenticated (Cognito forces TOTP at sign-in). This
+// is the real control replacing the former OPTIONAL-pool pre-token trigger. ---
+const adminAuthStack = backend.createStack('AdminAuthStack');
+const { adminPool, adminClient } = buildAdminPool(adminAuthStack, isProd);
 
 // --- Data: one table per service ---
 const data = backend.createStack('DataStack');
@@ -46,7 +44,7 @@ const intakeTable = buildIntakeTable(data, isProd);
 
 // --- API (REST + Cognito authorizer; wires the claim endpoint + more as routes are added) ---
 const apiStack = backend.createStack('ApiStack');
-const { api, expireDlq } = buildApi(apiStack, { userPool, runsTable, needsTable, inventoryTable });
+const { api, expireDlq } = buildApi(apiStack, { userPool, adminPool, runsTable, needsTable, inventoryTable });
 
 // --- Event backbone: streams -> publisher -> bus -> projector; + notifications ---
 const eventsStack = backend.createStack('EventsStack');
@@ -79,4 +77,7 @@ backend.addOutput({ custom: {
   needsTable: needsTable.tableName,
   inventoryTable: inventoryTable.tableName,
   runsTable: runsTable.tableName,
+  // Admin pool (separate, MFA REQUIRED) so the web app can sign admins in against it.
+  adminUserPoolId: adminPool.userPoolId,
+  adminUserPoolClientId: adminClient.userPoolClientId,
 } });

@@ -4,6 +4,9 @@ export interface AppConfig {
   apiUrl: string;
   userPoolId: string;
   userPoolClientId: string;
+  // Separate admin pool (MFA REQUIRED). Present once the backend with the admin pool is deployed.
+  adminUserPoolId?: string;
+  adminUserPoolClientId?: string;
   region: string;
 }
 

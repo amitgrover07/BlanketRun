@@ -35,7 +35,7 @@ password for your role. Demo accounts created by `scripts/seed-demo.sh`:
 
 | Role      | Email                        | Sees                                              |
 |-----------|------------------------------|---------------------------------------------------|
-| Admin     | `admin-test@example.com`     | Admin console: add shelters, points, people       |
+| Admin     | `admin-test@example.com`     | Admin console (use **Admin sign-in**, MFA required) |
 | Shelter   | `shelter-test@example.com`   | Post needs, track its own needs                   |
 | Lead      | `lead-test@example.com`      | Org-wide open needs, register supply bundles      |
 | Volunteer | `volunteer-test@example.com` | Open needs, available bundles, claim + deliver    |
@@ -51,10 +51,12 @@ their role panel below.
 **temporary** password. On first sign-in the app asks you to **set a new password** before it lets
 you in - enter and confirm a new one, and you are signed in.
 
-**Admins must enable MFA.** Admin privileges require an authenticator app. After signing in, open
-the **Authenticator app (MFA)** card, enroll (scan or enter the secret, then enter a 6-digit code),
-then **sign out and back in** - only then does the Admin console appear. This is enforced server
-side: the ADMIN claim is withheld from your session until MFA is enrolled.
+**Admins sign in separately, with mandatory MFA.** Administrators are in a **separate login** with
+multi-factor authentication **required**. On the login screen click **Admin sign-in**, then enter
+the admin email and password. Because MFA is required, the **first** admin sign-in walks you through
+setting up an authenticator app inline (add the shown secret to the app, enter the 6-digit code);
+**every** later admin sign-in asks for a fresh 6-digit code. There is no way to use the admin console
+without the second factor - it is enforced at the identity layer, not by a toggle.
 
 ---
 
@@ -62,10 +64,10 @@ side: the ADMIN claim is withheld from your session until MFA is enrolled.
 
 ![Admin console](images/ui-admin.png)
 
-Sign in as an **ADMIN** to reach the **Admin console**. This is where you set up everything
-the other roles depend on - before a shelter can post or a lead can bundle, those registry
-records must exist. Everything you create is pinned to **your own org and city** (taken from
-your sign-in); you cannot touch another org's data.
+Use **Admin sign-in** (separate login, MFA required - see section 2) to reach the **Admin console**.
+This is where you set up everything the other roles depend on - before a shelter can post or a lead
+can bundle, those registry records must exist. Everything you create is pinned to **your own org and
+city** (taken from your sign-in); you cannot touch another org's data.
 
 **Dashboard tiles**: shelters, collection points, and people in your org.
 
@@ -79,19 +81,15 @@ Leads can now register bundles at that point.
 a SHELTER person bind them to a shelter id (only a shelter in **your own org** is accepted);
 for a VOLUNTEER optionally set **max claims**. On success the console shows a **one-time
 temporary password** - copy it and hand it to the person **once**; it is never shown again. They
-sign in with it, are prompted to set their own password, and are already APPROVED in your org.
+sign in with it, are prompted to set their own password, and are already APPROVED in your org. A new
+**ADMIN** is created in the admin login and must set up MFA on their first sign-in (section 2).
 
 > **Security.** Admin accounts can create users and grant roles, so admin access is protected by
-> **mandatory MFA**: the ADMIN privilege is withheld from a session until the admin has enrolled an
-> authenticator app (see "Admins must enable MFA" in section 2). A new ADMIN you create must enroll
-> MFA and re-sign-in before their console works. Grant ADMIN only to people who need it.
->
-> **Known limitation (production).** Because MFA is optional pool-wide (so volunteers are not forced
-> into it), an admin's first sign-in is password-only, and they self-enroll MFA in that session. This
-> means MFA does not fully protect against a stolen admin **password** during that first-enrollment
-> window. For production, move admins to a **separate user pool with MFA set to REQUIRED**, or require
-> an out-of-band approval of each admin's enrollment. The ADMIN group is only grantable by an existing
-> MFA-admin, which bounds the exposure.
+> **mandatory MFA enforced at the identity layer**: administrators live in a separate Cognito user
+> pool with MFA set to REQUIRED, and the `/admin` API accepts only that pool's tokens. Cognito forces
+> a second factor on **every** admin sign-in, including the first (it drives TOTP setup inline), so
+> there is no password-only window in which admin privileges can be used. The main app pool has no
+> admin role at all. Grant ADMIN only to people who need it.
 
 ---
 
@@ -208,8 +206,9 @@ copy. Click a run to select it, then:
 |---|---|
 | A new bundle isn't on the volunteer board | Projection lag. Wait a few seconds, click **Refresh**. |
 | "Account status is ... not APPROVED" banner | An admin must set your `status` to APPROVED. |
-| Signed in as an admin but the Admin console / role does not appear | Admin access needs MFA. Open the **Authenticator app (MFA)** card, enroll, then sign out and back in. |
-| First sign-in asks for a new password | Expected - admin-created accounts use a one-time temporary password; set your own to continue. |
+| Admin can't sign in from the normal login | Use **Admin sign-in** on the login screen - admins are a separate login. |
+| Admin sign-in asks to set up an authenticator app | Expected on first admin sign-in - MFA is required. Add the secret to an authenticator app and enter the code; later sign-ins ask only for a code. |
+| First sign-in asks for a new password | Expected - newly created accounts use a one-time temporary password; set your own to continue. |
 | Shelter dashboard shows more open needs than the lead/volunteer board | Needs posted **before** the org-board index shipped lack its keys. Run `scripts/backfill-open-needs.sh` once; all new needs are fine automatically. |
 | Lists look empty right after a post | Click **Refresh**; the read models are eventually consistent. |
 

@@ -1,23 +1,16 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { Amplify } from 'aws-amplify';
 import { loadConfig } from './config';
+import { configureAuth, getMode } from './amplify';
 import App from './App';
 import './styles.css';
 
 async function bootstrap() {
   const cfg = await loadConfig();
-  Amplify.configure({
-    Auth: {
-      Cognito: {
-        userPoolId: cfg.userPoolId,
-        userPoolClientId: cfg.userPoolClientId,
-      },
-    },
-  });
+  configureAuth(cfg, getMode());   // main pool by default; admin pool if a prior admin session chose it
   createRoot(document.getElementById('root')!).render(
     <React.StrictMode>
-      <App />
+      <App cfg={cfg} />
     </React.StrictMode>,
   );
 }

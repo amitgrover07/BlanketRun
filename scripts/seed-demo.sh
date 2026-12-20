@@ -19,33 +19,37 @@ OUT="amplify_outputs.json"
 [ -f "$OUT" ] || { echo "No $OUT here — run from the repo root after deploying."; exit 1; }
 rd() { node -e "console.log(require('./$OUT').$1)"; }
 POOL="$(rd 'auth.user_pool_id')"
+ADMIN_POOL="$(rd 'custom.adminUserPoolId')"
 NEEDS_TABLE="$(rd 'custom.needsTable')"
 INV_TABLE="$(rd 'custom.inventoryTable')"
 RUNS_TABLE="$(rd 'custom.runsTable')"
-echo "pool=$POOL needs=$NEEDS_TABLE inv=$INV_TABLE runs=$RUNS_TABLE"
+echo "pool=$POOL admin_pool=$ADMIN_POOL needs=$NEEDS_TABLE inv=$INV_TABLE runs=$RUNS_TABLE"
 
 # ---- users ----
-mk_user() { # email group [shelterId]
-  local email="$1" group="$2" shelter="${3:-}"
-  aws cognito-idp admin-create-user --user-pool-id "$POOL" --username "$email" \
+# Admins live in the SEPARATE admin pool (MFA REQUIRED); all other roles in the main pool. First arg
+# is the pool so the same helper seeds either. In the admin pool the demo password is still set, but
+# Cognito forces TOTP setup at first sign-in (MFA REQUIRED) - that is the point.
+mk_user() { # pool email group [shelterId]
+  local pool="$1" email="$2" group="$3" shelter="${4:-}"
+  aws cognito-idp admin-create-user --user-pool-id "$pool" --username "$email" \
     --message-action SUPPRESS \
     --user-attributes Name=email,Value="$email" Name=email_verified,Value=true \
     --region "$AWS_REGION" >/dev/null 2>&1 || echo "  ($email already exists)"
-  aws cognito-idp admin-set-user-password --user-pool-id "$POOL" --username "$email" \
+  aws cognito-idp admin-set-user-password --user-pool-id "$pool" --username "$email" \
     --password "$PASS" --permanent --region "$AWS_REGION"
-  aws cognito-idp admin-add-user-to-group --user-pool-id "$POOL" --username "$email" \
+  aws cognito-idp admin-add-user-to-group --user-pool-id "$pool" --username "$email" \
     --group-name "$group" --region "$AWS_REGION"
   local attrs="Name=custom:orgId,Value=$ORG Name=custom:cityId,Value=$CITY Name=custom:status,Value=APPROVED"
   [ -n "$shelter" ] && attrs="$attrs Name=custom:shelterId,Value=$shelter"
-  aws cognito-idp admin-update-user-attributes --user-pool-id "$POOL" --username "$email" \
+  aws cognito-idp admin-update-user-attributes --user-pool-id "$pool" --username "$email" \
     --region "$AWS_REGION" --user-attributes $attrs
   echo "  user ready: $email ($group)"
 }
 
-mk_user "admin-test@example.com"    ADMIN
-mk_user "shelter-test@example.com"  SHELTER "$SHELTER"
-mk_user "lead-test@example.com"     LEAD
-mk_user "volunteer-test@example.com" VOLUNTEER
+mk_user "$ADMIN_POOL" "admin-test@example.com"     ADMIN
+mk_user "$POOL"       "shelter-test@example.com"   SHELTER "$SHELTER"
+mk_user "$POOL"       "lead-test@example.com"      LEAD
+mk_user "$POOL"       "volunteer-test@example.com" VOLUNTEER
 
 # ---- registries ----
 aws dynamodb put-item --table-name "$NEEDS_TABLE" --region "$AWS_REGION" --item \
@@ -65,14 +69,16 @@ echo "  volunteer VOL# record: $VOL_SUB (org $ORG, maxClaims 3)"
 
 echo
 echo "Demo logins (password: $PASS):"
-echo "  ADMIN      admin-test@example.com     (console: add shelters/points/people)"
+echo "  ADMIN      admin-test@example.com     (ADMIN pool, MFA REQUIRED - use 'Admin sign-in')"
 echo "  SHELTER    shelter-test@example.com   (bound to $SHELTER)"
 echo "  LEAD       lead-test@example.com"
 echo "  VOLUNTEER  volunteer-test@example.com"
 echo
-echo "Admin console: sign in as ADMIN, then enroll MFA (Authenticator app card) and sign out/in"
-echo "  - admin access is withheld until TOTP is enrolled. Then provision more shelters, collection"
-echo "  points, and people (each new person gets a one-time temporary password, changed at first login)."
+echo "Admin console: on the login screen click 'Admin sign-in', enter admin-test@example.com + the"
+echo "  password above. Because the admin pool is MFA REQUIRED, the first sign-in walks through TOTP"
+echo "  setup (scan the secret in an authenticator app, enter the 6-digit code); later sign-ins ask"
+echo "  only for the code. Then provision more shelters, points, and people (each new person gets a"
+echo "  one-time temporary password, changed at first login; new admins land in the admin pool)."
 echo
 echo "Journey: SHELTER posts a need (copy its needId) -> LEAD creates a bundle at $POINT"
 echo "  -> wait a few seconds for projections -> VOLUNTEER sees the bundle on the board,"
