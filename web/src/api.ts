@@ -27,7 +27,7 @@ export async function apiFetch<T = unknown>(
   const data = text ? safeJson(text) : null;
   if (!res.ok) {
     const e = (data ?? {}) as Partial<ApiError>;
-    throw { status: res.status, code: e.code, title: e.title, message: e.message ?? text } as ApiError;
+    throw { status: res.status, code: e.code, title: e.title, message: e.message ?? e.title ?? text } as ApiError;
   }
   return data as T;
 }

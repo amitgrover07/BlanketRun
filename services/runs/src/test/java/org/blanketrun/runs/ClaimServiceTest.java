@@ -96,4 +96,22 @@ class ClaimServiceTest {
         () -> svc.claim(new ClaimCommand("nope", "n1", "u1", "org1", 0)));
     assertEquals(404, ex.status);
   }
+
+  @Test void missingVolunteerRecordGivesClear409() {
+    var svc = new ClaimService(db.client(), table, 60, new NoopLeaseScheduler());
+    var ex = assertThrows(org.blanketrun.common.ApiError.class,
+        () -> svc.claim(new ClaimCommand("b1", "n1", "u-missing", "org1", 0)));
+    assertEquals(409, ex.status);
+    assertEquals("VOLUNTEER_NOT_READY", ex.code);
+  }
+
+  @Test void claimLimitReachedIncludesActiveAndMax() {
+    seedVol("u-full", 2, 2);
+    var svc = new ClaimService(db.client(), table, 60, new NoopLeaseScheduler());
+    var ex = assertThrows(org.blanketrun.common.ApiError.class,
+        () -> svc.claim(new ClaimCommand("b1", "n1", "u-full", "org1", 0)));
+    assertEquals(409, ex.status);
+    assertEquals("CLAIM_LIMIT_REACHED", ex.code);
+    assertTrue(ex.getMessage().contains("2/2"));
+  }
 }

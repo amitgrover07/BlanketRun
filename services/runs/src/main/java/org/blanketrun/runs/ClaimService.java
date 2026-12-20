@@ -36,11 +36,14 @@ public class ClaimService {
       throw new ApiError(403, "FORBIDDEN", "Different organisation");
     ItemMatch.check(alloc, pledge);
 
-    // Tenant isolation on the volunteer too: the VOL record must belong to the caller's org.
+    // Tenant isolation on the volunteer too: the VOL record must exist and belong to the caller's org.
     var volRec = ddb.getItem(GetItemRequest.builder().tableName(table)
         .key(RunsKeys.vol(cmd.volunteerId())).consistentRead(true).build()).item();
-    if (volRec != null && !volRec.isEmpty() && volRec.get("orgId") != null
-        && !cmd.orgId().equals(volRec.get("orgId").s()))
+    if (volRec == null || volRec.isEmpty()) {
+      throw new ApiError(409, "VOLUNTEER_NOT_READY",
+          "Volunteer claim profile is not initialized yet. Ask an Admin to edit and save your VOLUNTEER role.");
+    }
+    if (volRec.get("orgId") != null && !cmd.orgId().equals(volRec.get("orgId").s()))
       throw new ApiError(403, "FORBIDDEN", "Different organisation");
 
     int bundleQty = Integer.parseInt(alloc.get("qtyTotal").n());
@@ -98,7 +101,15 @@ public class ClaimService {
     try {
       ddb.transactWriteItems(tx);
     } catch (TransactionCanceledException e) {
-      throw new ApiError(409, ConflictMapper.code(e.cancellationReasons()), "Claim conflict");
+      String code = ConflictMapper.code(e.cancellationReasons());
+      String msg = "Claim conflict";
+      if ("CLAIM_LIMIT_REACHED".equals(code)) {
+        int cur = volRec.get("activeClaims") != null ? Integer.parseInt(volRec.get("activeClaims").n()) : 0;
+        int max = volRec.get("maxClaims") != null ? Integer.parseInt(volRec.get("maxClaims").n()) : 0;
+        msg = "Active claim limit reached (" + cur + "/" + max
+            + "). Deliver, release, or return an active run first, or ask an Admin to adjust your limit.";
+      }
+      throw new ApiError(409, code, msg);
     }
     scheduler.scheduleExpiry(runId, lease);
     return new ClaimResult(runId, "CLAIMED", lease.toString());

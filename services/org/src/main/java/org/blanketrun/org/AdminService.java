@@ -57,35 +57,100 @@ public class AdminService {
     putNew(runsTable, "VOL#" + sub, attrs, "VOL_EXISTS");
   }
 
+  public record VolStats(int activeClaims, int maxClaims) {}
+
   /**
    * Ensure a VOL# record exists for a user assigned to VOLUNTEER, or update maxClaims/email on an
-   * existing record without clobbering their activeClaims counter.
+   * existing record without clobbering their activeClaims counter unless syncActiveClaims is true.
    */
   public void upsertVolunteerRecord(String orgId, String sub, int maxClaims, String email) {
+    upsertVolunteerRecord(orgId, sub, maxClaims, email, false);
+  }
+
+  public VolStats upsertVolunteerRecord(String orgId, String sub, int maxClaims, String email, boolean syncActiveClaims) {
     var key = Map.of("PK", s("VOL#" + sub), "SK", s("META"));
     var existing = ddb.getItem(GetItemRequest.builder().tableName(runsTable).consistentRead(true).key(key).build());
     if (!existing.hasItem() || existing.item().isEmpty()) {
       createVolunteerRecord(orgId, sub, maxClaims, email);
-      return;
+      if (!syncActiveClaims) return new VolStats(0, maxClaims);
+      int actual = countActiveRuns(orgId, sub);
+      if (actual != 0) {
+        ddb.updateItem(UpdateItemRequest.builder().tableName(runsTable).key(key)
+            .updateExpression("SET activeClaims = :a")
+            .conditionExpression("orgId = :o")
+            .expressionAttributeValues(Map.of(":a", n(actual), ":o", s(orgId)))
+            .build());
+      }
+      return new VolStats(actual, maxClaims);
     }
     var curOrg = existing.item().get("orgId");
     if (curOrg == null || !orgId.equals(curOrg.s())) {
       throw new ApiError(403, "FORBIDDEN", "Volunteer record belongs to another org");
     }
+    int curActive = existing.item().get("activeClaims") != null
+        ? Integer.parseInt(existing.item().get("activeClaims").n()) : 0;
     boolean hasEmail = email != null && !email.isBlank();
     var vals = new java.util.HashMap<String, AttributeValue>();
     vals.put(":o", s(orgId));
     vals.put(":m", n(maxClaims));
-    String expr = "SET maxClaims = :m";
+    StringBuilder expr = new StringBuilder("SET maxClaims = :m");
+    if (syncActiveClaims) {
+      curActive = countActiveRuns(orgId, sub);
+      vals.put(":a", n(curActive));
+      expr.append(", activeClaims = :a");
+    }
     if (hasEmail) {
       vals.put(":e", s(email));
-      expr += ", email = :e";
+      expr.append(", email = :e");
     }
     ddb.updateItem(UpdateItemRequest.builder().tableName(runsTable).key(key)
-        .updateExpression(expr)
+        .updateExpression(expr.toString())
         .conditionExpression("orgId = :o")
         .expressionAttributeValues(vals)
         .build());
+    return new VolStats(curActive, maxClaims);
+  }
+
+  /** Scan all VOL#<sub> records for this org to show activeClaims/maxClaims in the Admin console. */
+  public Map<String, VolStats> listVolunteerStats(String orgId) {
+    var out = new LinkedHashMap<String, VolStats>();
+    Map<String, AttributeValue> last = null;
+    do {
+      var req = ScanRequest.builder().tableName(runsTable)
+          .filterExpression("begins_with(PK, :p) AND SK = :m AND orgId = :o")
+          .expressionAttributeValues(Map.of(":p", s("VOL#"), ":m", s("META"), ":o", s(orgId)));
+      if (last != null) req.exclusiveStartKey(last);
+      var res = ddb.scan(req.build());
+      for (var item : res.items()) {
+        String sub = item.get("PK").s().substring("VOL#".length());
+        int active = item.get("activeClaims") != null ? Integer.parseInt(item.get("activeClaims").n()) : 0;
+        int max = item.get("maxClaims") != null ? Integer.parseInt(item.get("maxClaims").n()) : 3;
+        out.put(sub, new VolStats(active, max));
+      }
+      last = res.hasLastEvaluatedKey() ? res.lastEvaluatedKey() : null;
+    } while (last != null);
+    return out;
+  }
+
+  /** Count real active RUN# items (CLAIMED, PICKED_UP, REDIRECTED) for a volunteer via GSI1. */
+  int countActiveRuns(String orgId, String sub) {
+    var res = ddb.query(QueryRequest.builder().tableName(runsTable)
+        .indexName("GSI1")
+        .keyConditionExpression("GSI1PK = :pk")
+        .expressionAttributeValues(Map.of(":pk", s("VOL#" + sub)))
+        .build());
+    int count = 0;
+    for (var item : res.items()) {
+      var pk = item.get("PK");
+      if (pk == null || !pk.s().startsWith("RUN#")) continue;
+      var o = item.get("orgId");
+      if (o == null || !orgId.equals(o.s())) continue;
+      var st = item.get("state");
+      if (st != null && ("CLAIMED".equals(st.s()) || "PICKED_UP".equals(st.s()) || "REDIRECTED".equals(st.s()))) {
+        count++;
+      }
+    }
+    return count;
   }
 
   /**

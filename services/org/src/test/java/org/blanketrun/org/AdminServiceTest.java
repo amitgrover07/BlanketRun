@@ -5,6 +5,7 @@ import org.blanketrun.common.LocalDynamo;
 import org.junit.jupiter.api.*;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 import software.amazon.awssdk.services.dynamodb.model.GetItemRequest;
+import software.amazon.awssdk.services.dynamodb.model.PutItemRequest;
 import software.amazon.awssdk.services.dynamodb.model.UpdateItemRequest;
 
 import java.util.Map;
@@ -106,5 +107,29 @@ class AdminServiceTest {
         .build());
     assertFalse(svc.deleteVolunteerIfIdle("sub-busy", "org1"));
     assertFalse(get(runs, "VOL#sub-busy").isEmpty());
+  }
+
+  @Test void syncActiveClaimsRecountsActualActiveRunsAndListsStats() {
+    svc.createVolunteerRecord("org1", "sub-sync", 3, "sync@example.com");
+    // Simulate stale activeClaims = 3 with 1 real CLAIMED run on GSI1
+    db.client().updateItem(UpdateItemRequest.builder().tableName(runs)
+        .key(Map.of("PK", s("VOL#sub-sync"), "SK", s("META")))
+        .updateExpression("SET activeClaims = :a")
+        .expressionAttributeValues(Map.of(":a", n(3)))
+        .build());
+    db.client().putItem(PutItemRequest.builder().tableName(runs)
+        .item(Map.of(
+            "PK", s("RUN#r1"), "SK", s("META"),
+            "orgId", s("org1"), "state", s("CLAIMED"),
+            "GSI1PK", s("VOL#sub-sync"), "GSI1SK", s("CLAIMED#2026-12-20T00:00:00Z")))
+        .build());
+
+    var statsBefore = svc.listVolunteerStats("org1");
+    assertEquals(new AdminService.VolStats(3, 3), statsBefore.get("sub-sync"));
+
+    var synced = svc.upsertVolunteerRecord("org1", "sub-sync", 5, "sync@example.com", true);
+    assertEquals(new AdminService.VolStats(1, 5), synced);
+    assertEquals("1", get(runs, "VOL#sub-sync").get("activeClaims").n());
+    assertEquals("5", get(runs, "VOL#sub-sync").get("maxClaims").n());
   }
 }

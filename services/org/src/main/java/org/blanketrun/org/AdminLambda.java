@@ -45,7 +45,7 @@ public class AdminLambda implements RequestHandler<APIGatewayProxyRequestEvent, 
   record ShelterBody(String shelterId, String name, String type, String cityId) {}
   record PointBody(String pointId, String name, String pointCode, String cityId) {}
   record UserBody(String email, String role, String shelterId, Integer maxClaims, String cityId) {}
-  record UpdateUserBody(String email, String role, String shelterId, Integer maxClaims) {}
+  record UpdateUserBody(String email, String role, String shelterId, Integer maxClaims, Boolean syncActiveClaims) {}
 
   public AdminLambda(AdminService admin, CognitoIdentityProviderClient cog, String poolId, String adminPoolId) {
     this.admin = admin; this.cog = cog; this.poolId = poolId; this.adminPoolId = adminPoolId;
@@ -229,16 +229,26 @@ public class AdminLambda implements RequestHandler<APIGatewayProxyRequestEvent, 
           .userAttributeNames("custom:shelterId"));
     }
 
+    Integer activeClaims = null;
+    Integer maxClaimsOut = null;
     if ("VOLUNTEER".equals(targetRole)) {
       int maxClaims = b.maxClaims() == null ? 3 : Math.max(1, Math.min(20, b.maxClaims()));
       String sub = found.attrs().get("sub");
-      if (!blank(sub)) admin.upsertVolunteerRecord(orgId, sub, maxClaims, email);
+      if (!blank(sub)) {
+        var st = admin.upsertVolunteerRecord(orgId, sub, maxClaims, email, Boolean.TRUE.equals(b.syncActiveClaims()));
+        activeClaims = st.activeClaims();
+        maxClaimsOut = st.maxClaims();
+      }
     }
 
     var out = new LinkedHashMap<String, Object>();
     out.put("email", email);
     out.put("role", targetRole);
     out.put("shelterId", shelterId == null ? "" : shelterId);
+    if (activeClaims != null) {
+      out.put("activeClaims", activeClaims);
+      out.put("maxClaims", maxClaimsOut);
+    }
     out.put("reauthRequired", true);
     return Http.json(200, out);
   }
@@ -281,13 +291,15 @@ public class AdminLambda implements RequestHandler<APIGatewayProxyRequestEvent, 
 
   /** People in the org across BOTH pools: operational roles (main) and admins (admin pool). */
   private List<Map<String, Object>> listUsers(String orgId) {
+    var volStats = admin.listVolunteerStats(orgId);
     var out = new ArrayList<Map<String, Object>>();
-    listUsersInPool(poolId, orgId, out);
-    listUsersInPool(adminPoolId, orgId, out);
+    listUsersInPool(poolId, orgId, volStats, out);
+    listUsersInPool(adminPoolId, orgId, volStats, out);
     return out;
   }
 
-  private void listUsersInPool(String pool, String orgId, List<Map<String, Object>> out) {
+  private void listUsersInPool(String pool, String orgId, Map<String, AdminService.VolStats> volStats,
+      List<Map<String, Object>> out) {
     String token = null;
     do {
       final String t = token;
@@ -296,13 +308,22 @@ public class AdminLambda implements RequestHandler<APIGatewayProxyRequestEvent, 
         Map<String, String> a = new HashMap<>();
         for (var at : u.attributes()) a.put(at.name(), at.value());
         if (!orgId.equals(a.get("custom:orgId"))) continue;   // other-tenant users hidden
+        var groups = groupsOf(pool, u.username());
+        String sub = a.getOrDefault("sub", u.username());
         var o = new LinkedHashMap<String, Object>();
         o.put("email", a.getOrDefault("email", u.username()));
-        o.put("sub", a.getOrDefault("sub", u.username()));
+        o.put("sub", sub);
         o.put("status", a.getOrDefault("custom:status", "-"));
         o.put("shelterId", a.getOrDefault("custom:shelterId", ""));
         o.put("enabled", u.enabled());
-        o.put("groups", groupsOf(pool, u.username()));
+        o.put("groups", groups);
+        var vs = volStats.get(sub);
+        if (vs != null) {
+          o.put("activeClaims", vs.activeClaims());
+          o.put("maxClaims", vs.maxClaims());
+        } else if (groups.contains("VOLUNTEER")) {
+          o.put("volRecordMissing", true);
+        }
         out.add(o);
       }
       token = res.paginationToken();

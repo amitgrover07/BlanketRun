@@ -5,7 +5,11 @@ import { Card, Msg, errText, listFrom } from './ui';
 
 interface Shelter { shelterId: string; name?: string; type?: string; cityId?: string; }
 interface Point { pointId: string; name?: string; pointCode?: string; cityId?: string; }
-interface AdminUser { email: string; sub?: string; status?: string; shelterId?: string; enabled?: boolean; groups?: string[]; }
+interface AdminUser {
+  email: string; sub?: string; status?: string; shelterId?: string;
+  enabled?: boolean; groups?: string[];
+  activeClaims?: number; maxClaims?: number; volRecordMissing?: boolean;
+}
 
 const ROLES = ['VOLUNTEER', 'LEAD', 'SHELTER', 'ADMIN'];
 const EDITABLE_ROLES = ['VOLUNTEER', 'LEAD', 'SHELTER'];
@@ -41,6 +45,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
   const [editRole, setEditRole] = useState('VOLUNTEER');
   const [editShelter, setEditShelter] = useState('');
   const [editMaxClaims, setEditMaxClaims] = useState(3);
+  const [editSyncClaims, setEditSyncClaims] = useState(false);
   const [confirmDelEmail, setConfirmDelEmail] = useState<string | null>(null);
 
   const [busy, setBusy] = useState(false);
@@ -101,7 +106,8 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
     const currentRole = u.groups?.find((g) => EDITABLE_ROLES.includes(g)) ?? 'VOLUNTEER';
     setEditRole(currentRole);
     setEditShelter(u.shelterId ?? '');
-    setEditMaxClaims(3);
+    setEditMaxClaims(u.maxClaims ?? 3);
+    setEditSyncClaims(false);
   }
 
   async function saveEdit() {
@@ -110,9 +116,16 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
     try {
       const body: Record<string, unknown> = { email: editEmail, role: editRole };
       if (editRole === 'SHELTER') body.shelterId = editShelter;
-      if (editRole === 'VOLUNTEER') body.maxClaims = Number(editMaxClaims);
-      await apiFetch('/admin/users', { method: 'PATCH', body });
-      const label = editRole === 'SHELTER' ? `${editRole} (${editShelter})` : editRole;
+      if (editRole === 'VOLUNTEER') {
+        body.maxClaims = Number(editMaxClaims);
+        if (editSyncClaims) body.syncActiveClaims = true;
+      }
+      const res = await apiFetch<{ activeClaims?: number; maxClaims?: number }>('/admin/users', { method: 'PATCH', body });
+      const label = editRole === 'SHELTER'
+        ? `${editRole} (${editShelter})`
+        : editRole === 'VOLUNTEER' && res.maxClaims !== undefined
+          ? `${editRole} (${res.activeClaims ?? 0}/${res.maxClaims} claims)`
+          : editRole;
       setUsrMsg({
         kind: 'ok',
         text: `Updated ${editEmail} to ${label}. Ask them to sign out and sign back in for the new role/shelter to take effect.`,
@@ -236,13 +249,15 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
           </div>
         )}
         <table style={{ marginTop: 14 }}>
-          <thead><tr><th>Email</th><th>Role(s)</th><th>Shelter / Limit</th><th>Status</th><th>Actions</th></tr></thead>
+          <thead><tr><th>Email</th><th>Role(s)</th><th>Shelter / Claims</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody>
             {users.length === 0 && <tr><td colSpan={5} className="sub">No users yet.</td></tr>}
             {users.map((u) => {
               const isSelf = !!(u.sub && u.sub === user.sub)
                 || !!(user.email && u.email.toLowerCase() === user.email.toLowerCase());
               const isAdmin = (u.groups ?? []).includes('ADMIN');
+              const isVol = (u.groups ?? []).includes('VOLUNTEER');
+              const atLimit = isVol && (u.activeClaims ?? 0) >= (u.maxClaims ?? 3);
               const editing = editEmail === u.email;
               const confirmingDel = confirmDelEmail === u.email;
               return (
@@ -265,15 +280,31 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
                           ))}
                         </select>
                       ) : editRole === 'VOLUNTEER' ? (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <span className="sub" style={{ margin: 0, whiteSpace: 'nowrap' }}>Max claims</span>
-                          <input
-                            type="number" min={1} max={20} style={{ width: 72 }}
-                            value={editMaxClaims} onChange={(e) => setEditMaxClaims(Number(e.target.value))}
-                            disabled={busy}
-                          />
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <span className="sub" style={{ margin: 0, whiteSpace: 'nowrap' }}>Max claims</span>
+                            <input
+                              type="number" min={1} max={20} style={{ width: 72 }}
+                              value={editMaxClaims} onChange={(e) => setEditMaxClaims(Number(e.target.value))}
+                              disabled={busy}
+                            />
+                          </div>
+                          <label style={{ display: 'flex', alignItems: 'center', gap: 6, margin: 0, fontSize: 11, cursor: 'pointer' }}>
+                            <input
+                              type="checkbox" style={{ width: 'auto' }}
+                              checked={editSyncClaims} onChange={(e) => setEditSyncClaims(e.target.checked)}
+                              disabled={busy}
+                            />
+                            <span>Sync active claims (recount active runs)</span>
+                          </label>
                         </div>
                       ) : '-'
+                    ) : u.volRecordMissing ? (
+                      <span className="pill warn">Missing VOL# (Edit &amp; Save)</span>
+                    ) : isVol ? (
+                      <span className={atLimit ? 'pill warn' : 'pill'}>
+                        Claims: {u.activeClaims ?? 0} / {u.maxClaims ?? 3}
+                      </span>
                     ) : (u.shelterId || '-')}
                   </td>
                   <td><span className={`pill${u.status === 'APPROVED' ? ' ok' : ' warn'}`}>{u.status ?? '-'}</span></td>

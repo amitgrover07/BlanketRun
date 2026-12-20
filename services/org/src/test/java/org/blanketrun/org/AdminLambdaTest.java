@@ -128,6 +128,19 @@ class AdminLambdaTest {
                   pools.get(r.userPoolId()).remove(r.username());
                   yield AdminDeleteUserResponse.builder().build();
                 }
+                case "listUsers" -> {
+                  var b = ListUsersRequest.builder();
+                  ((Consumer<ListUsersRequest.Builder>) fn).accept(b);
+                  var r = b.build();
+                  var list = pools.getOrDefault(r.userPoolId(), Map.of()).values().stream()
+                      .map(u -> UserType.builder().username(u.username).enabled(true)
+                          .attributes(u.attrs.entrySet().stream()
+                              .map(e -> AttributeType.builder().name(e.getKey()).value(e.getValue()).build())
+                              .toList())
+                          .build())
+                      .toList();
+                  yield ListUsersResponse.builder().users(list).build();
+                }
                 default -> throw new java.lang.UnsupportedOperationException("Unexpected call: " + name);
               };
             }
@@ -236,5 +249,22 @@ class AdminLambdaTest {
     var okDel = lambda.handleRequest(adminReq("DELETE", null, Map.of("email", "vol@org1.org")), null);
     assertEquals(200, okDel.getStatusCode());
     assertThrows(UserNotFoundException.class, () -> cogState.get(MAIN_POOL, "vol@org1.org"));
+  }
+
+  @Test void listsVolunteerClaimStatsAndFlagsMissingVolRecord() {
+    cogState.seed(new PoolUser(MAIN_POOL, "novol@org1.org", "sub-novol", "ORG1", "VOLUNTEER"));
+    var res = lambda.handleRequest(adminReq("GET", null, null), null);
+    assertEquals(200, res.getStatusCode());
+    String body = res.getBody();
+    assertTrue(body.contains("\"activeClaims\":0"));
+    assertTrue(body.contains("\"maxClaims\":3"));
+    assertTrue(body.contains("\"volRecordMissing\":true"));
+
+    // Editing & saving with syncActiveClaims initializes the missing VOL# record cleanly
+    var fix = lambda.handleRequest(adminReq("PATCH",
+        "{\"email\":\"novol@org1.org\",\"role\":\"VOLUNTEER\",\"maxClaims\":4,\"syncActiveClaims\":true}", null), null);
+    assertEquals(200, fix.getStatusCode());
+    assertTrue(fix.getBody().contains("\"activeClaims\":0"));
+    assertTrue(fix.getBody().contains("\"maxClaims\":4"));
   }
 }
