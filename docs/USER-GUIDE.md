@@ -85,6 +85,13 @@ sign in with it, are prompted to set their own password, and are already APPROVE
 > **mandatory MFA**: the ADMIN privilege is withheld from a session until the admin has enrolled an
 > authenticator app (see "Admins must enable MFA" in section 2). A new ADMIN you create must enroll
 > MFA and re-sign-in before their console works. Grant ADMIN only to people who need it.
+>
+> **Known limitation (production).** Because MFA is optional pool-wide (so volunteers are not forced
+> into it), an admin's first sign-in is password-only, and they self-enroll MFA in that session. This
+> means MFA does not fully protect against a stolen admin **password** during that first-enrollment
+> window. For production, move admins to a **separate user pool with MFA set to REQUIRED**, or require
+> an out-of-band approval of each admin's enrollment. The ADMIN group is only grantable by an existing
+> MFA-admin, which bounds the exposure.
 
 ---
 

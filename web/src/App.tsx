@@ -63,7 +63,7 @@ export default function App() {
         {hasGroup(user, 'ADMIN') && <AdminPanel user={user} />}
         {/* MFA enrollment: required to gain admin access (pre-token trigger strips ADMIN until TOTP
             is enrolled). Offered to every signed-in user; harmless/optional for non-admins. */}
-        <MfaSetup email={user.email} />
+        <MfaSetup email={user.email} onReauth={load} />
         {role === 'NONE' && (
           <div className="card"><h2>No role</h2><div className="sub">This account is in no group, or your admin access needs MFA. Enroll an authenticator app above, then sign out and back in. Otherwise an admin must add this account to a group.</div></div>
         )}

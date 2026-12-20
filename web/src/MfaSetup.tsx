@@ -1,12 +1,18 @@
 import { useState } from 'react';
-import { setUpTOTP, verifyTOTPSetup, updateMFAPreference } from 'aws-amplify/auth';
+import { setUpTOTP, verifyTOTPSetup, updateMFAPreference, signOut } from 'aws-amplify/auth';
 
 /**
  * TOTP (authenticator-app) enrollment for the signed-in user. Required for ADMIN accounts: a
  * pre-token-generation trigger withholds the ADMIN group claim until TOTP is enrolled, so an admin
- * must enroll here and then sign out / in before the Admin console appears. Optional for other roles.
+ * must enroll here and then sign in again (with the second factor) before the Admin console appears.
+ * Optional for other roles.
+ *
+ * After enabling MFA we force a GLOBAL sign-out. In the normal flow this guarantees the admin's next
+ * session is actually MFA-authenticated (TOTP is now PREFERRED, so Cognito challenges on sign-in),
+ * matching the intent of "admin requires MFA". NOTE: this is a UX/defence-in-depth step for the
+ * honest flow, not a hard security boundary - see the residual-risk note in PreTokenGenLambda.
  */
-export default function MfaSetup({ email }: { email?: string }) {
+export default function MfaSetup({ email, onReauth }: { email?: string; onReauth?: () => void }) {
   const [secret, setSecret] = useState<string | null>(null);
   const [uri, setUri] = useState<string | null>(null);
   const [code, setCode] = useState('');
@@ -35,6 +41,9 @@ export default function MfaSetup({ email }: { email?: string }) {
       await verifyTOTPSetup({ code: code.trim() });
       await updateMFAPreference({ totp: 'PREFERRED' });
       setDone(true);
+      // Force re-authentication so the next session is MFA-challenged (global revokes refresh tokens).
+      try { await signOut({ global: true }); } catch { /* best effort */ }
+      onReauth?.();   // let the app return to the login screen
     } catch (e: unknown) {
       setErr((e as Error).message ?? 'Code did not verify - try the next one from your app');
     } finally {

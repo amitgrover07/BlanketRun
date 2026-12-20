@@ -22,6 +22,20 @@ import java.util.Arrays;
  * claim) rather than passed through. Non-admin sign-ins are untouched and never trigger a lookup.
  *
  * The trigger is attached to the user pool and granted cognito-idp:AdminGetUser in amplify/backend.ts.
+ *
+ * RESIDUAL RISK (known limitation, not fully closable in a single OPTIONAL-MFA pool):
+ * This proves the user HAS TOTP enrolled, not that the CURRENT session was MFA-authenticated. Because
+ * the pool's MFA mode is OPTIONAL (so volunteers are not forced into MFA), an admin's very first
+ * sign-in is password-only; they can self-enroll TOTP in that single-factor session and this trigger
+ * will then grant ADMIN on the next token. So MFA does NOT defend against a compromised password
+ * during the pre-enrollment window - an attacker who knows an admin's password could enroll their own
+ * authenticator and gain ADMIN. Steady state IS protected: once TOTP is PREFERRED, Cognito challenges
+ * for the second factor on every subsequent sign-in. Exposure is further bounded because the ADMIN
+ * group is only assignable by an existing MFA-admin (AdminAddUserToGroup is ADMIN-gated), and the web
+ * client forces a global sign-out immediately after enrollment so the honest flow re-auths with MFA.
+ * FULL enforcement (gating ADMIN on an MFA-authenticated session) requires either a SEPARATE admin
+ * user pool with MFA mode REQUIRED, or an out-of-band admin approval of each enrollment. Do that
+ * before production if admins handle sensitive data.
  */
 public class PreTokenGenLambda
     implements RequestHandler<CognitoUserPoolPreTokenGenerationEvent, CognitoUserPoolPreTokenGenerationEvent> {
