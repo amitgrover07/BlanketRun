@@ -209,7 +209,28 @@ export function buildApi(stack: Stack, deps: {
     cognitoUserPools: [deps.adminPool],
   });
   const adminOpts = { authorizer: adminAuthorizer, authorizationType: apigw.AuthorizationType.COGNITO };
-  const integ = (a: { alias: lambda.Alias }) => new apigw.LambdaIntegration(a.alias);
+  const lastPermByAlias = new Map<string, lambda.CfnPermission>();
+  class SerializedLambdaIntegration extends apigw.LambdaIntegration {
+    private readonly aliasId: string;
+    constructor(alias: lambda.Alias) {
+      // allowTestInvoke: false halves API Gateway Lambda::Permission count; DependsOn chaining
+      // prevents concurrent AddPermission/RemovePermission 409 conflicts on shared aliases.
+      super(alias, { allowTestInvoke: false });
+      this.aliasId = alias.node.id;
+    }
+    override bind(method: apigw.Method): apigw.IntegrationConfig {
+      const cfg = super.bind(method);
+      for (const child of method.node.children) {
+        if (child instanceof lambda.CfnPermission) {
+          const prev = lastPermByAlias.get(this.aliasId);
+          if (prev) child.addDependency(prev);
+          lastPermByAlias.set(this.aliasId, child);
+        }
+      }
+      return cfg;
+    }
+  }
+  const integ = (a: { alias: lambda.Alias }) => new SerializedLambdaIntegration(a.alias);
 
   // Run lifecycle (arch §7 state machine). Claim is the single-winner atomic bundle claim.
   const runs = api.root.addResource('runs');
@@ -240,7 +261,7 @@ export function buildApi(stack: Stack, deps: {
 
   // Admin console: provision the tenant. Authorized by the admin pool (MFA REQUIRED) only; the
   // handler still re-checks the ADMIN group and pins orgId from the token.
-  const adminInteg = new apigw.LambdaIntegration(adminAlias);
+  const adminInteg = new SerializedLambdaIntegration(adminAlias);
   const adminRes = api.root.addResource('admin');
   for (const name of ['shelters', 'points', 'users']) {
     const r = adminRes.addResource(name);

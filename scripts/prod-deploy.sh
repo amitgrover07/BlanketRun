@@ -126,6 +126,25 @@ else
   echo "  Using existing branch: $AMPLIFY_BRANCH (PRODUCTION)"
 fi
 
+# Recover automatically if a prior failed initial deploy left the branch stack in ROLLBACK_*/DELETE_FAILED/CREATE_FAILED
+FAILED_STACK="$(aws cloudformation list-stacks --region "$AWS_REGION" \
+  --stack-status-filter CREATE_FAILED ROLLBACK_COMPLETE ROLLBACK_FAILED DELETE_FAILED \
+  --query "StackSummaries[?starts_with(StackName, 'amplify-${APP_ID}-${AMPLIFY_BRANCH}-branch-')].StackName | [0]" \
+  --output text 2>/dev/null || echo None)"
+if [ -n "$FAILED_STACK" ] && [ "$FAILED_STACK" != "None" ] && [ "$FAILED_STACK" != "null" ]; then
+  echo "  Cleaning up previous failed stack: $FAILED_STACK"
+  aws cloudformation delete-stack --stack-name "$FAILED_STACK" --region "$AWS_REGION" || true
+  if ! aws cloudformation wait stack-delete-complete --stack-name "$FAILED_STACK" --region "$AWS_REGION" 2>/dev/null; then
+    STUCK_RES="$(aws cloudformation list-stack-resources --stack-name "$FAILED_STACK" --region "$AWS_REGION" \
+      --query "StackResourceSummaries[?ResourceStatus=='DELETE_FAILED'].LogicalResourceId" --output text 2>/dev/null || true)"
+    if [ -n "$STUCK_RES" ]; then
+      echo "  Retrying delete with --retain-resources on stuck failed resources: $STUCK_RES"
+      aws cloudformation delete-stack --stack-name "$FAILED_STACK" --retain-resources $STUCK_RES --region "$AWS_REGION"
+      aws cloudformation wait stack-delete-complete --stack-name "$FAILED_STACK" --region "$AWS_REGION"
+    fi
+  fi
+fi
+
 echo "==> 8. Deploy ALL production stacks via ampx pipeline-deploy (isProd=true)"
 export CI=true
 export AWS_APP_ID="$APP_ID"

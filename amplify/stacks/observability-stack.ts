@@ -66,7 +66,9 @@ export function buildObservability(stack: Stack, deps: {
   }
   alarms.forEach((a) => a.addAlarmAction(new cwActions.SnsAction(topic)));
 
-  const dashboard = new cw.Dashboard(stack, 'GuardrailsDashboard', { dashboardName: 'BlanketRun-Guardrails' });
+  const dashboard = new cw.Dashboard(stack, 'GuardrailsDashboard', {
+    dashboardName: `BlanketRun-Guardrails-${stack.node.addr.slice(0, 8)}`,
+  });
   dashboard.addWidgets(
     new cw.GraphWidget({ title: 'Claim latency p95 (G13)', left: [apiLatencyP95], width: 12 }),
     new cw.GraphWidget({ title: 'API 5xx % (G14)', left: [api5xxRate], width: 12 }),
