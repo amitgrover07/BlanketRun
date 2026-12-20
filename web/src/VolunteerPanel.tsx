@@ -108,6 +108,8 @@ export default function VolunteerPanel({ user, onChange }: { user: UserInfo; onC
     return (b.createdAt ?? '').localeCompare(a.createdAt ?? '');
   });
   const visibleRuns = activeOnly ? sortedRuns.filter((r) => activeRunStates.has(r.state ?? '')) : sortedRuns;
+  const affectedRuns = sortedRuns.filter((r) =>
+    activeRunStates.has(r.state ?? '') && (r.needStatus === 'CANCELLED' || r.needStatus === 'FULFILLED'));
 
   return (
     <div className="grid">
@@ -232,6 +234,16 @@ export default function VolunteerPanel({ user, onChange }: { user: UserInfo; onC
             <span>Active runs only</span>
           </label>
         </div>
+        {!selRun && affectedRuns.length > 0 && (
+          <div className="msg err" style={{ marginTop: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <span>
+              Action needed: {affectedRuns.length} active run{affectedRuns.length > 1 ? 's have' : ' has'} a changed shelter need (<b>{affectedRuns[0].needStatus}</b> on <b>{shortId(affectedRuns[0].needId)}</b>). Select the highlighted row below to <b>Release</b> or <b>Redirect</b>.
+            </span>
+            <button type="button" className="ghost sm" onClick={() => setRunId(affectedRuns[0].runId)}>
+              Select {shortId(affectedRuns[0].needId)}
+            </button>
+          </div>
+        )}
         <table style={{ marginTop: 12 }}>
           <thead><tr><th></th><th>State</th><th>Need # · Shelter · Item</th><th>Need Status</th><th>Point · Code · Items</th><th>Qty</th><th>Lease until</th></tr></thead>
           <tbody>
@@ -240,7 +252,7 @@ export default function VolunteerPanel({ user, onChange }: { user: UserInfo; onC
               const closedMidRoute = ['CLAIMED', 'PICKED_UP', 'REDIRECTED'].includes(r.state ?? '')
                 && (r.needStatus === 'CANCELLED' || r.needStatus === 'FULFILLED');
               return (
-              <tr key={r.runId} className={`pick${r.runId === runId ? ' sel' : ''}`} onClick={() => setRunId(r.runId)}>
+              <tr key={r.runId} className={`pick${r.runId === runId ? ' sel' : ''}${closedMidRoute ? ' row-overdue' : ''}`} onClick={() => setRunId(r.runId)}>
                 <td><span className="radio" /></td>
                 <td><StatePill s={r.state} /></td>
                 <td title={r.needId}>
