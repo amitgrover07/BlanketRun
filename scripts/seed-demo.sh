@@ -70,8 +70,9 @@ echo "  SHELTER    shelter-test@example.com   (bound to $SHELTER)"
 echo "  LEAD       lead-test@example.com"
 echo "  VOLUNTEER  volunteer-test@example.com"
 echo
-echo "Admin console: sign in as ADMIN to provision more shelters, collection points, and"
-echo "  people (each new person gets a one-time temporary password shown once)."
+echo "Admin console: sign in as ADMIN, then enroll MFA (Authenticator app card) and sign out/in"
+echo "  - admin access is withheld until TOTP is enrolled. Then provision more shelters, collection"
+echo "  points, and people (each new person gets a one-time temporary password, changed at first login)."
 echo
 echo "Journey: SHELTER posts a need (copy its needId) -> LEAD creates a bundle at $POINT"
 echo "  -> wait a few seconds for projections -> VOLUNTEER sees the bundle on the board,"

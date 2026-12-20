@@ -147,7 +147,8 @@ export function buildApi(stack: Stack, deps: {
 
   // --- Admin console backend: provisions shelters/points/users across tables + Cognito. ADMIN-only
   // (enforced in the handler). Needs write access to all three registry tables and admin Cognito
-  // actions on the pool. SECURITY: ship behind ADMIN-MFA enforcement before production (auth note).
+  // actions on the pool. ADMIN-MFA is enforced by the pre-token trigger (stacks/auth-trigger.ts): the
+  // ADMIN group claim is withheld unless TOTP is enrolled, so this route is unreachable without MFA.
   const ORG_JAR = 'services/org/target/org-1.0.0.jar';
   const adminFn = new lambda.Function(stack, 'AdminFn', {
     runtime: lambda.Runtime.JAVA_21,
@@ -202,7 +203,7 @@ export function buildApi(stack: Stack, deps: {
   runId.addMethod('GET', integ(runGet), opts);                                // VOLUNTEER/LEAD (track)
   runId.addResource('pickup').addMethod('POST', integ(pickup), opts);         // LEAD
   runId.addResource('delivery').addMethod('POST', integ(delivery), opts);     // VOLUNTEER
-  runId.addResource('redirect').addMethod('POST', integ(redirect), opts);     // LEAD/ADMIN
+  runId.addResource('redirect').addMethod('POST', integ(redirect), opts);     // VOLUNTEER (mid-route need change)
   runId.addResource('release').addMethod('POST', integ(release), opts);       // VOLUNTEER
 
   // Demand + supply intake.

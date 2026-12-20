@@ -6,6 +6,7 @@ import ShelterPanel from './ShelterPanel';
 import LeadPanel from './LeadPanel';
 import VolunteerPanel from './VolunteerPanel';
 import AdminPanel from './AdminPanel';
+import MfaSetup from './MfaSetup';
 import { currentUser, hasGroup, UserInfo } from './session';
 
 export default function App() {
@@ -60,8 +61,11 @@ export default function App() {
         {hasGroup(user, 'LEAD') && <LeadPanel user={user} onChange={bump} />}
         {hasGroup(user, 'VOLUNTEER') && <VolunteerPanel user={user} onChange={bump} />}
         {hasGroup(user, 'ADMIN') && <AdminPanel user={user} />}
+        {/* MFA enrollment: required to gain admin access (pre-token trigger strips ADMIN until TOTP
+            is enrolled). Offered to every signed-in user; harmless/optional for non-admins. */}
+        <MfaSetup email={user.email} />
         {role === 'NONE' && (
-          <div className="card"><h2>No role</h2><div className="sub">This account is in no group. An admin must add it to SHELTER, LEAD, or VOLUNTEER.</div></div>
+          <div className="card"><h2>No role</h2><div className="sub">This account is in no group, or your admin access needs MFA. Enroll an authenticator app above, then sign out and back in. Otherwise an admin must add this account to a group.</div></div>
         )}
       </div>
     </>

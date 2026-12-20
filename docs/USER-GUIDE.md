@@ -47,6 +47,15 @@ their role panel below.
 > Your account must be **APPROVED** (an admin attribute). If it isn't, a banner warns you and
 > most actions will be rejected.
 
+**First sign-in with a temporary password.** People created in the Admin console get a one-time
+**temporary** password. On first sign-in the app asks you to **set a new password** before it lets
+you in - enter and confirm a new one, and you are signed in.
+
+**Admins must enable MFA.** Admin privileges require an authenticator app. After signing in, open
+the **Authenticator app (MFA)** card, enroll (scan or enter the secret, then enter a 6-digit code),
+then **sign out and back in** - only then does the Admin console appear. This is enforced server
+side: the ADMIN claim is withheld from your session until MFA is enrolled.
+
 ---
 
 ## 3. Admin - provision the organisation
@@ -67,13 +76,15 @@ FAMILY / CHILDREN / MEN). The shelter can now receive needs posted against it.
 Leads can now register bundles at that point.
 
 **Add a person** - give an email, pick a **role** (VOLUNTEER / LEAD / SHELTER / ADMIN), and for
-a SHELTER person bind them to a shelter id; for a VOLUNTEER optionally set **max claims**. On
-success the console shows a **one-time temporary password** - copy it and hand it to the person
-**once**; it is never shown again. They sign in with it and are already APPROVED in your org.
+a SHELTER person bind them to a shelter id (only a shelter in **your own org** is accepted);
+for a VOLUNTEER optionally set **max claims**. On success the console shows a **one-time
+temporary password** - copy it and hand it to the person **once**; it is never shown again. They
+sign in with it, are prompted to set their own password, and are already APPROVED in your org.
 
-> **Security note.** Admin accounts can create users and grant roles. This build does **not**
-> yet force multi-factor auth on the ADMIN group (a documented deferral), so protect admin
-> credentials carefully and only grant ADMIN to people who need it.
+> **Security.** Admin accounts can create users and grant roles, so admin access is protected by
+> **mandatory MFA**: the ADMIN privilege is withheld from a session until the admin has enrolled an
+> authenticator app (see "Admins must enable MFA" in section 2). A new ADMIN you create must enroll
+> MFA and re-sign-in before their console works. Grant ADMIN only to people who need it.
 
 ---
 
@@ -190,6 +201,8 @@ copy. Click a run to select it, then:
 |---|---|
 | A new bundle isn't on the volunteer board | Projection lag. Wait a few seconds, click **Refresh**. |
 | "Account status is ... not APPROVED" banner | An admin must set your `status` to APPROVED. |
+| Signed in as an admin but the Admin console / role does not appear | Admin access needs MFA. Open the **Authenticator app (MFA)** card, enroll, then sign out and back in. |
+| First sign-in asks for a new password | Expected - admin-created accounts use a one-time temporary password; set your own to continue. |
 | Shelter dashboard shows more open needs than the lead/volunteer board | Needs posted **before** the org-board index shipped lack its keys. Run `scripts/backfill-open-needs.sh` once; all new needs are fine automatically. |
 | Lists look empty right after a post | Click **Refresh**; the read models are eventually consistent. |
 

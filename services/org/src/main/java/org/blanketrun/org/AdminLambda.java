@@ -22,9 +22,11 @@ import java.util.*;
  * pinned to the calling admin's OWN orgId from the JWT, so one org's admin can never touch another
  * org's registry or create users in another tenant.
  *
- * SECURITY NOTE (tracked): ADMIN-MFA enforcement (a pre-token-generation trigger that withholds the
- * ADMIN group claim unless TOTP is enrolled - see amplify/auth/resource.ts) is NOT yet implemented.
- * Until it is, an ADMIN account without MFA can provision. Enforce MFA before production use.
+ * ADMIN-MFA: enforced by the pre-token-generation trigger (PreTokenGenLambda) which withholds the
+ * ADMIN group claim unless the user has TOTP enrolled. This handler additionally re-checks the ADMIN
+ * group on every request (Auth.requireGroup), so an admin without MFA has no ADMIN claim and is
+ * rejected here. New users are given a server-generated TEMPORARY password (force-change at first
+ * sign-in); no caller-supplied password is accepted.
  */
 public class AdminLambda implements RequestHandler<APIGatewayProxyRequestEvent, APIGatewayProxyResponseEvent> {
   private static final ObjectMapper JSON = new ObjectMapper();
@@ -37,7 +39,7 @@ public class AdminLambda implements RequestHandler<APIGatewayProxyRequestEvent, 
 
   record ShelterBody(String shelterId, String name, String type, String cityId) {}
   record PointBody(String pointId, String name, String pointCode, String cityId) {}
-  record UserBody(String email, String role, String shelterId, Integer maxClaims, String password, String cityId) {}
+  record UserBody(String email, String role, String shelterId, Integer maxClaims, String cityId) {}
 
   public AdminLambda(AdminService admin, CognitoIdentityProviderClient cog, String poolId) {
     this.admin = admin; this.cog = cog; this.poolId = poolId;
@@ -116,7 +118,9 @@ public class AdminLambda implements RequestHandler<APIGatewayProxyRequestEvent, 
     }
     String email = b.email().trim();
     String cityId = city(adminCity, b.cityId());
-    String password = blank(b.password()) ? generatePassword() : b.password();
+    // Server-generated temporary password only - never caller-supplied. Set non-permanent so Cognito
+    // forces the user to choose their own password at first sign-in (handled in Login.tsx).
+    String password = generatePassword();
     int maxClaims = b.maxClaims() == null ? 3 : Math.max(1, Math.min(20, b.maxClaims()));
 
     // 1) create (or fail if the email already exists), suppressing Cognito's invite email
@@ -128,8 +132,8 @@ public class AdminLambda implements RequestHandler<APIGatewayProxyRequestEvent, 
     } catch (UsernameExistsException e) {
       throw new ApiError(409, "USER_EXISTS", "A user with that email already exists");
     }
-    // 2) permanent password, 3) group, 4) tenant + approval attributes (admin-only)
-    cog.adminSetUserPassword(r -> r.userPoolId(poolId).username(email).password(password).permanent(true));
+    // 2) temporary password (force-change at first sign-in), 3) group, 4) tenant + approval attrs
+    cog.adminSetUserPassword(r -> r.userPoolId(poolId).username(email).password(password).permanent(false));
     cog.adminAddUserToGroup(r -> r.userPoolId(poolId).username(email).groupName(b.role()));
     var attrs = new ArrayList<AttributeType>(List.of(
         AttributeType.builder().name("custom:orgId").value(orgId).build(),

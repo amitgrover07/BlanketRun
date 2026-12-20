@@ -9,6 +9,7 @@ import { buildIntakeTable, buildIntakeService } from './stacks/intake-service';
 import { buildNotifTable, buildNotificationService } from './stacks/notification-service';
 import { buildEventBackbone } from './stacks/events-stack';
 import { buildApi } from './stacks/api-stack';
+import { buildAdminMfaTrigger } from './stacks/auth-trigger';
 import { buildObservability } from './stacks/observability-stack';
 import { buildHosting } from './stacks/hosting-stack';
 
@@ -23,6 +24,14 @@ const userPool = backend.auth.resources.userPool;
 // set their own org/city/status and defeat all tenant isolation. Only an admin flow
 // (AdminUpdateUserAttributes) sets them. Restrict the generated client's write attributes to email.
 backend.auth.resources.cfnResources.cfnUserPoolClient.writeAttributes = ['email'];
+
+// ADMIN-MFA enforcement: a pre-token-generation trigger withholds the ADMIN group claim unless the
+// user has TOTP enrolled (amplify/auth/resource.ts note). Admin routes are gated on the ADMIN claim,
+// so an admin without MFA cannot act. Runs in its own stack to keep the trigger wiring isolated.
+const authTriggerStack = backend.createStack('AuthTriggerStack');
+buildAdminMfaTrigger(authTriggerStack, {
+  cfnUserPool: backend.auth.resources.cfnResources.cfnUserPool,
+});
 
 // --- Data: one table per service ---
 const data = backend.createStack('DataStack');

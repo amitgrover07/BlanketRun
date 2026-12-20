@@ -16,8 +16,10 @@ export const auth = defineAuth({
     // cannot write it (writeAttributes restricted to email in backend.ts), so no self-assignment.
     'custom:shelterId': { dataType: 'String', mutable: true },
   },
-  // MFA is OPTIONAL (TOTP). ADMIN-MFA ENFORCEMENT IS NOT YET IMPLEMENTED: the deploy-time control is a
-  // pre-token-generation trigger that withholds the ADMIN group claim unless TOTP is enrolled. Do not
-  // ship ADMIN routes before that lands. (REQUIRED mode is rejected — it would force MFA on volunteers.)
+  // MFA is OPTIONAL (TOTP) pool-wide so volunteers are not forced into MFA. ADMIN-MFA IS ENFORCED
+  // separately by a pre-token-generation trigger (PreTokenGenLambda, wired in amplify/backend.ts via
+  // stacks/auth-trigger.ts) that withholds the ADMIN group claim unless the user has TOTP enrolled.
+  // Since every /admin route is gated on the ADMIN claim, an admin without MFA cannot act. Do not
+  // relax this. (REQUIRED mode is rejected — it would force MFA on volunteers.)
   multifactor: { mode: 'OPTIONAL', totp: true },
 });
