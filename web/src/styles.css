@@ -86,7 +86,6 @@ table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); }
 th { color: var(--muted); font-weight: 600; }
 tr.sel td { background: rgba(37,99,235,.10); }
-tr.sel td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 tr.pick { cursor: pointer; }
 tr.pick:hover td { background: var(--panel-2); }
 /* radio indicator in the first cell of a selectable row */
