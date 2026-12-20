@@ -104,8 +104,16 @@ public class AdminLambda implements RequestHandler<APIGatewayProxyRequestEvent, 
     var b = JSON.readValue(body, UserBody.class);
     if (b == null || blank(b.email()) || b.role() == null || !ROLES.contains(b.role()))
       throw new ApiError(400, "BAD_REQUEST", "email and a valid role are required");
-    if ("SHELTER".equals(b.role()) && blank(b.shelterId()))
-      throw new ApiError(400, "BAD_REQUEST", "a SHELTER user needs a shelterId binding");
+    String shelterId = null;
+    if ("SHELTER".equals(b.role())) {
+      if (blank(b.shelterId()))
+        throw new ApiError(400, "BAD_REQUEST", "a SHELTER user needs a shelterId binding");
+      shelterId = b.shelterId().trim();
+      // Cross-tenant IDOR guard: the shelter must exist AND belong to this admin's org. Otherwise an
+      // admin could bind a user to another tenant's shelter. Checked before any Cognito write.
+      if (!orgId.equals(admin.shelterOrg(shelterId)))
+        throw new ApiError(404, "SHELTER_NOT_FOUND", "No such shelter in your org");
+    }
     String email = b.email().trim();
     String cityId = city(adminCity, b.cityId());
     String password = blank(b.password()) ? generatePassword() : b.password();
@@ -127,8 +135,8 @@ public class AdminLambda implements RequestHandler<APIGatewayProxyRequestEvent, 
         AttributeType.builder().name("custom:orgId").value(orgId).build(),
         AttributeType.builder().name("custom:cityId").value(cityId).build(),
         AttributeType.builder().name("custom:status").value("APPROVED").build()));
-    if ("SHELTER".equals(b.role()))
-      attrs.add(AttributeType.builder().name("custom:shelterId").value(b.shelterId().trim()).build());
+    if (shelterId != null)
+      attrs.add(AttributeType.builder().name("custom:shelterId").value(shelterId).build());
     cog.adminUpdateUserAttributes(r -> r.userPoolId(poolId).username(email).userAttributes(attrs));
 
     // 5) volunteer bookkeeping record (keyed by Cognito sub) so claims can check the claim limit

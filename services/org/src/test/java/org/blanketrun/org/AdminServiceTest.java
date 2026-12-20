@@ -50,6 +50,17 @@ class AdminServiceTest {
     assertEquals("org1", get(needs, "SHELTER#SH9").get("orgId").s());   // original untouched
   }
 
+  @Test void shelterOrgGuardsCrossTenantBinding() {
+    svc.createShelter("org1", "del", "SH1", "Owned", "GENERAL");
+    assertEquals("org1", svc.shelterOrg("SH1"));   // caller's own org -> allowed
+    assertNull(svc.shelterOrg("SH1-missing"));     // unknown shelter -> reject
+    // a shelter owned by another tenant returns that tenant's org, not the caller's, so the
+    // AdminLambda orgId equality check fails and the SHELTER binding is rejected.
+    svc.createShelter("org2", "del", "SH2", "Other tenant", "GENERAL");
+    assertEquals("org2", svc.shelterOrg("SH2"));
+    assertNotEquals("org1", svc.shelterOrg("SH2"));
+  }
+
   @Test void listsAreScopedToOrg() {
     svc.createShelter("org1", "del", "SH1", "A", "GENERAL");
     svc.createShelter("org1", "del", "SH2", "B", "GENERAL");

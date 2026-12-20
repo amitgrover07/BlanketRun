@@ -51,6 +51,19 @@ public class AdminService {
         Map.entry("maxClaims", n(maxClaims))), "VOL_EXISTS");
   }
 
+  /**
+   * orgId that owns SHELTER#shelterId/META, or null if no such shelter exists. Consistent read so a
+   * shelter created moments earlier is visible. Used to reject binding a SHELTER user to a shelter
+   * that belongs to another tenant (or does not exist) - a cross-tenant IDOR guard.
+   */
+  public String shelterOrg(String shelterId) {
+    var res = ddb.getItem(GetItemRequest.builder().tableName(needsTable).consistentRead(true)
+        .key(Map.of("PK", s("SHELTER#" + shelterId), "SK", s("META"))).build());
+    if (!res.hasItem() || res.item().isEmpty()) return null;
+    var v = res.item().get("orgId");
+    return v == null ? null : v.s();
+  }
+
   public List<Map<String, Object>> listShelters(String orgId) {
     return listRegistry(needsTable, "SHELTER#", orgId, item -> {
       var o = new LinkedHashMap<String, Object>();
