@@ -33,7 +33,7 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
   const [bindShelter, setBindShelter] = useState('');
   const [maxClaims, setMaxClaims] = useState(3);
   const [usrMsg, setUsrMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
-  const [created, setCreated] = useState<{ email: string; password: string } | null>(null);
+  const [created, setCreated] = useState<{ email: string; password: string; emailed: boolean; role: string } | null>(null);
 
   const [busy, setBusy] = useState(false);
 
@@ -76,9 +76,11 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
       const body: Record<string, unknown> = { email, role };
       if (role === 'SHELTER') body.shelterId = bindShelter;
       if (role === 'VOLUNTEER') body.maxClaims = Number(maxClaims);
-      const res = await apiFetch<{ email: string; tempPassword: string }>('/admin/users', { method: 'POST', body });
-      setCreated({ email: res.email, password: res.tempPassword });
-      setUsrMsg({ kind: 'ok', text: `User ${res.email} created as ${role}. An invitation email with their sign-in details was sent.` });
+      const res = await apiFetch<{ email: string; tempPassword: string; emailed: boolean }>('/admin/users', { method: 'POST', body });
+      setCreated({ email: res.email, password: res.tempPassword, emailed: res.emailed, role });
+      setUsrMsg({ kind: 'ok', text: res.emailed
+        ? `User ${res.email} created as ${role}. An invitation email with their sign-in details was sent.`
+        : `Admin ${res.email} created. For security the password is NOT emailed - copy it below and hand it over securely.` });
       setEmail(''); await load();
     } catch (e) { setUsrMsg({ kind: 'err', text: errText(e) }); }
     finally { setBusy(false); }
@@ -164,11 +166,23 @@ export default function AdminPanel({ user }: { user: UserInfo }) {
         <Msg m={usrMsg} />
         {created && (
           <div className="msg ok" style={{ marginTop: 10 }}>
-            <b>{created.email}</b> created. An invitation email with their username and a temporary
-            password was sent to them. They must change the password at first sign-in.
-            <div style={{ marginTop: 6 }}>
-              Fallback (if the email does not arrive) &mdash; temporary password, shown once, copy it now:
-            </div>
+            {created.emailed ? (
+              <>
+                <b>{created.email}</b> created. An invitation email with their username and a temporary
+                password was sent to them. They must change the password at first sign-in.
+                <div style={{ marginTop: 6 }}>
+                  Fallback (if the email does not arrive) &mdash; temporary password, shown once, copy it now:
+                </div>
+              </>
+            ) : (
+              <>
+                <b>{created.email}</b> created as ADMIN. The temporary password is <b>not emailed</b> &mdash;
+                an emailed admin credential could be used to enroll MFA and bypass it. Copy it now (shown
+                once) and hand it to the new admin securely, in person or over another trusted channel.
+                They must change it and set up an authenticator app at first sign-in.
+                <div style={{ marginTop: 6 }}>Temporary password:</div>
+              </>
+            )}
             <div className="mono" style={{ marginTop: 6, fontSize: 14 }}>{created.password}</div>
           </div>
         )}

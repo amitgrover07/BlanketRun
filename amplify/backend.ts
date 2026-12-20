@@ -25,6 +25,11 @@ const userPool = backend.auth.resources.userPool;
 // (AdminUpdateUserAttributes) sets them. Restrict the generated client's write attributes to email.
 backend.auth.resources.cfnResources.cfnUserPoolClient.writeAttributes = ['email'];
 
+// Non-admin invite credentials expire in 7 days (bounds the window in which an unused/intercepted
+// temporary password is usable). Admin invites are shorter (1 day) and never emailed - see admin-auth.ts.
+backend.auth.resources.cfnResources.cfnUserPool.addPropertyOverride(
+  'Policies.PasswordPolicy.TemporaryPasswordValidityDays', 7);
+
 // --- Admin identity: a SEPARATE user pool with MFA REQUIRED. Administrators never live in the main
 // pool, so every admin session is provably MFA-authenticated (Cognito forces TOTP at sign-in). This
 // is the real control replacing the former OPTIONAL-pool pre-token trigger. ---

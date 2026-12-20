@@ -47,11 +47,12 @@ their role panel below.
 > Your account must be **APPROVED** (an admin attribute). If it isn't, a banner warns you and
 > most actions will be rejected.
 
-**First sign-in with a temporary password.** People created in the Admin console are **emailed an
-invitation** with their username and a one-time **temporary** password. On first sign-in the app
-asks you to **set a new password** before it lets you in - enter and confirm a new one, and you are
-signed in. (If the email does not arrive, the admin can read out the same temporary password shown
-once in the console at creation time.)
+**First sign-in with a temporary password.** Volunteers, leads and shelter users created in the Admin
+console are **emailed an invitation** with their username and a one-time **temporary** password. On
+first sign-in the app asks you to **set a new password** before it lets you in - enter and confirm a
+new one, and you are signed in. (If the email does not arrive, the admin can read out the same temporary
+password shown once in the console at creation time.) **Admins** are not emailed - they receive their
+temporary password out of band from the admin who created them (see section 4).
 
 **Admins sign in separately, with mandatory MFA.** Administrators are in a **separate login** with
 multi-factor authentication **required**. On the login screen click **Admin sign-in**, then enter
@@ -81,11 +82,18 @@ Leads can now register bundles at that point.
 
 **Add a person** - give an email, pick a **role** (VOLUNTEER / LEAD / SHELTER / ADMIN), and for
 a SHELTER person bind them to a shelter id (only a shelter in **your own org** is accepted);
-for a VOLUNTEER optionally set **max claims**. On success the person is **emailed an invitation**
-with their username and a one-time **temporary password**; the console also shows that temporary
-password once as a fallback - copy it only if the email does not reach them. They sign in, are
-prompted to set their own password, and are already APPROVED in your org. A new **ADMIN** is created
-in the admin login and must set up MFA on their first sign-in (section 2).
+for a VOLUNTEER optionally set **max claims**.
+
+- **VOLUNTEER / LEAD / SHELTER**: the person is **emailed an invitation** with their username and a
+  one-time **temporary password** (valid 7 days); the console also shows that password once as a
+  fallback - copy it only if the email does not reach them.
+- **ADMIN**: the temporary password is **never emailed**. An emailed admin credential could be used
+  to complete the first sign-in and enroll the attacker's own authenticator, bypassing MFA. Instead the
+  console shows the admin password **once** (valid 1 day) - copy it and hand it over **securely, out of
+  band** (in person or another trusted channel). The new admin is created in the admin login and must
+  change the password **and** set up an authenticator app on first sign-in (section 2).
+
+They sign in, are prompted to set their own password, and are already APPROVED in your org.
 
 > **Security.** Admin accounts can create users and grant roles, so admin access is protected by
 > **mandatory MFA enforced at the identity layer**: administrators live in a separate Cognito user

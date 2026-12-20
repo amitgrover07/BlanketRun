@@ -28,6 +28,9 @@ import java.util.*;
  * session. This handler still re-checks the ADMIN group and pins orgId/cityId from the token.
  * Provisioning writes ADMIN users to the admin pool and all other roles to the main pool; new users get
  * a server-generated TEMPORARY password (force-change at first sign-in), never a caller-supplied one.
+ * A new ADMIN's temp password is NEVER emailed (emailing it would let whoever reads the inbox complete
+ * the first sign-in and enroll their own TOTP, bypassing MFA); it is returned once to the creating admin
+ * to hand over out of band. Non-admin invites are emailed by Cognito.
  */
 public class AdminLambda implements RequestHandler<APIGatewayProxyRequestEvent, APIGatewayProxyResponseEvent> {
   private static final ObjectMapper JSON = new ObjectMapper();
@@ -131,18 +134,27 @@ public class AdminLambda implements RequestHandler<APIGatewayProxyRequestEvent, 
     String password = generatePassword();
     int maxClaims = b.maxClaims() == null ? 3 : Math.max(1, Math.min(20, b.maxClaims()));
 
-    // 1) create AND email the invite to the new user. We supply the temporary password (so we also know
-    //    it, to show the admin as a fallback) and ask Cognito to deliver the standard invitation email
-    //    (username + temporary password) to the user's email. The temp password is non-permanent, so the
-    //    user must set their own at first sign-in. (NOTE: uses Cognito's default email - low volume/
-    //    deliverability; configure SES on the pools for production.)
+    // 1) create the user with the temporary password.
+    //    NON-ADMIN roles (main pool): Cognito emails the standard invitation (username + temp password)
+    //    to the user; convenient, and these are lower-privilege accounts.
+    //    ADMIN role: the invitation email is SUPPRESSED on purpose. Admin MFA (TOTP) is enrolled by
+    //    whoever completes the FIRST sign-in, so anyone who could read an emailed admin credential could
+    //    enroll their own authenticator and bypass MFA entirely. The admin temp password is therefore
+    //    NEVER emailed - it is returned once to the creating (already-MFA'd) admin over HTTPS and handed
+    //    to the new admin out of band. The temp password is non-permanent (force-change at first
+    //    sign-in). (NOTE: non-admin invites use Cognito's default email - low volume/deliverability;
+    //    configure SES on the main pool for production.)
+    final boolean emailInvite = !"ADMIN".equals(b.role());
     try {
-      cog.adminCreateUser(r -> r.userPoolId(targetPool).username(email)
-          .temporaryPassword(password)
-          .desiredDeliveryMediums(DeliveryMediumType.EMAIL)
-          .userAttributes(
-              AttributeType.builder().name("email").value(email).build(),
-              AttributeType.builder().name("email_verified").value("true").build()));
+      cog.adminCreateUser(r -> {
+        r.userPoolId(targetPool).username(email)
+            .temporaryPassword(password)
+            .userAttributes(
+                AttributeType.builder().name("email").value(email).build(),
+                AttributeType.builder().name("email_verified").value("true").build());
+        if (emailInvite) r.desiredDeliveryMediums(DeliveryMediumType.EMAIL);
+        else r.messageAction(MessageActionType.SUPPRESS);   // ADMIN: no emailed credential
+      });
     } catch (UsernameExistsException e) {
       throw new ApiError(409, "USER_EXISTS", "A user with that email already exists");
     }
@@ -162,8 +174,8 @@ public class AdminLambda implements RequestHandler<APIGatewayProxyRequestEvent, 
 
     var out = new LinkedHashMap<String, Object>();
     out.put("email", email); out.put("role", b.role()); out.put("sub", sub);
-    out.put("emailed", true);            // Cognito sent the invite (username + temp password) to the user
-    out.put("tempPassword", password);   // returned once to the admin as a fallback; never logged
+    out.put("emailed", emailInvite);     // true for non-admins (Cognito emailed the invite); false for ADMIN
+    out.put("tempPassword", password);   // returned once to the admin; for ADMIN this is the ONLY delivery (hand over out of band); never logged
     return Http.json(201, out);
   }
 

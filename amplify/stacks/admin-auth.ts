@@ -1,4 +1,4 @@
-import { RemovalPolicy, Stack } from 'aws-cdk-lib';
+import { Duration, RemovalPolicy, Stack } from 'aws-cdk-lib';
 import * as cognito from 'aws-cdk-lib/aws-cognito';
 
 /**
@@ -32,6 +32,7 @@ export function buildAdminPool(stack: Stack, isProd: boolean) {
     passwordPolicy: {
       minLength: 8, requireLowercase: true, requireUppercase: true,
       requireDigits: true, requireSymbols: true,
+      tempPasswordValidity: Duration.days(1),   // admin invite credential expires fast (short abuse window)
     },
     removalPolicy: isProd ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,
   });
