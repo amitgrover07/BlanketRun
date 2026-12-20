@@ -42,8 +42,18 @@ export default function MfaSetup({ email, onReauth }: { email?: string; onReauth
       await updateMFAPreference({ totp: 'PREFERRED' });
       setDone(true);
       // Force re-authentication so the next session is MFA-challenged (global revokes refresh tokens).
-      try { await signOut({ global: true }); } catch { /* best effort */ }
-      onReauth?.();   // let the app return to the login screen
+      // Do NOT fail open: if revocation fails, keep the user here with a clear instruction rather than
+      // silently proceeding as though they had re-authenticated.
+      let revoked = false;
+      for (let attempt = 0; attempt < 2 && !revoked; attempt++) {
+        try { await signOut({ global: true }); revoked = true; } catch { /* retry once */ }
+      }
+      if (revoked) {
+        onReauth?.();   // return to the login screen; next sign-in is MFA-challenged
+      } else {
+        setErr('MFA is enabled, but we could not sign you out automatically. Use the "Sign out" '
+          + 'button at the top, then sign in again to activate admin access.');
+      }
     } catch (e: unknown) {
       setErr((e as Error).message ?? 'Code did not verify - try the next one from your app');
     } finally {
