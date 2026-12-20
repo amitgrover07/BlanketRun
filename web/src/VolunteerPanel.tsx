@@ -13,6 +13,8 @@ export default function VolunteerPanel({ user, onChange }: { user: UserInfo; onC
   const [needId, setNeedId] = useState('');
   const [qtyMin, setQtyMin] = useState(0);
   const [runId, setRunId] = useState('');          // currently selected run
+  const [redirectOpen, setRedirectOpen] = useState(false);
+  const [redirectNeedId, setRedirectNeedId] = useState('');
   const [claimMsg, setClaimMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [runMsg, setRunMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -55,12 +57,32 @@ export default function VolunteerPanel({ user, onChange }: { user: UserInfo; onC
     finally { setBusy(false); }
   }
 
+  // Redirect a picked-up run to a different open need. The whole bundle moves (qtyMin 0); the backend
+  // rejects a partial redirect. Only valid while the run is PICKED_UP.
+  async function redirect(e: React.FormEvent) {
+    e.preventDefault();
+    if (!runId || !redirectNeedId) return;
+    setBusy(true); setRunMsg(null);
+    try {
+      const res = await apiFetch<{ state?: string; needId?: string }>(
+        `/runs/${encodeURIComponent(runId)}/redirect`,
+        { method: 'POST', body: { newNeedId: redirectNeedId, qtyMin: 0 } },
+      );
+      setRunMsg({ kind: 'ok', text: `Redirected to need ${res.needId ?? redirectNeedId}. Run is now ${res.state ?? 'REDIRECTED'}.` });
+      setRedirectOpen(false); setRedirectNeedId('');
+      await refresh(); onChange?.();
+    } catch (e) { setRunMsg({ kind: 'err', text: errText(e) }); }
+    finally { setBusy(false); }
+  }
+
   const selNeed = needs.find((n) => n.needId === needId);
   const selBundle = board.find((b) => b.bundleId === bundleId);
   const selRun = runs.find((r) => r.runId === runId);
   const ready = !!bundleId && !!needId;
   const canDeliver = selRun && ['CLAIMED', 'PICKED_UP', 'REDIRECTED'].includes(selRun.state ?? '');
   const canRelease = selRun && ['CLAIMED', 'PICKED_UP'].includes(selRun.state ?? '');
+  const canRedirect = selRun?.state === 'PICKED_UP';   // backend allows redirect only after pickup
+  const redirectTargets = needs.filter((n) => n.needId !== selRun?.needId);
 
   return (
     <div className="grid">
@@ -116,7 +138,7 @@ export default function VolunteerPanel({ user, onChange }: { user: UserInfo; onC
         </Card>
       </div>
 
-      <Card title="My runs" sub="Your claims, newest first. Click one, then deliver or release it.">
+      <Card title="My runs" sub="Your claims, newest first. Click one, then deliver, release, or (after pickup) redirect it.">
         <button className="ghost sm" onClick={refresh}>Refresh</button>
         <table style={{ marginTop: 12 }}>
           <thead><tr><th></th><th>State</th><th>Item / need</th><th>Qty</th><th>Lease until</th></tr></thead>
@@ -139,7 +161,28 @@ export default function VolunteerPanel({ user, onChange }: { user: UserInfo; onC
         <div className="row-actions" style={{ marginTop: 8 }}>
           <button className="good" disabled={busy || !canDeliver} onClick={() => act('Delivered', 'delivery')}>Mark delivered</button>
           <button className="ghost" disabled={busy || !canRelease} onClick={() => act('Released', 'release')}>Release</button>
+          <button className="ghost" disabled={busy || !canRedirect}
+            onClick={() => { setRunMsg(null); setRedirectNeedId(''); setRedirectOpen((o) => !o); }}>
+            {redirectOpen ? 'Cancel redirect' : 'Redirect'}
+          </button>
         </div>
+        {redirectOpen && canRedirect && (
+          <form onSubmit={redirect} style={{ marginTop: 10 }}>
+            <div className="hint">Carry this picked-up bundle to a different open need instead. The whole
+              bundle moves (partial redirect is not supported).</div>
+            <label>New need</label>
+            <select value={redirectNeedId} onChange={(e) => setRedirectNeedId(e.target.value)} required>
+              <option value="">Select a need...</option>
+              {redirectTargets.map((n) => (
+                <option key={n.needId} value={n.needId}>
+                  {n.urgency} · {n.itemType} · {n.size ?? '-'} · {n.requested ?? '?'} needed · {n.shelterId ?? '-'}
+                </option>
+              ))}
+            </select>
+            <button className="row" disabled={busy || !redirectNeedId}>{busy ? 'Redirecting...' : 'Confirm redirect'}</button>
+            {redirectTargets.length === 0 && <div className="hint">No other open need to redirect to right now.</div>}
+          </form>
+        )}
         <Msg m={runMsg} />
       </Card>
     </div>

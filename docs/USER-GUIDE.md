@@ -180,8 +180,12 @@ copy. Click a run to select it, then:
 
 - **Mark delivered** - complete the delivery (enabled for CLAIMED / PICKED_UP / REDIRECTED).
 - **Release** - give up the claim so someone else can take it.
+- **Redirect** - only after the lead confirms pickup (state PICKED_UP). If plans change en route,
+  click Redirect, pick a different open need from the dropdown, and confirm. The whole bundle moves to
+  that need (partial redirect is not supported) and the run becomes REDIRECTED; you then deliver as
+  usual.
 
-(The lead confirms **pickup** between claim and delivery - see section 4.)
+(The lead confirms **pickup** between claim and delivery - see section 5.)
 
 ---
 
