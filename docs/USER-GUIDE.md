@@ -260,7 +260,8 @@ rejection and can pick again.
 A table of your own claims, newest first, each with a coloured **state** pill - no run id to
 copy. Click a run to select it, then:
 
-- **Mark delivered** - complete the delivery (enabled for CLAIMED / PICKED_UP / REDIRECTED).
+- **Mark delivered** - complete the delivery. Enabled only **after the lead confirms pickup**
+  (state PICKED_UP or REDIRECTED); a still-CLAIMED run cannot be delivered yet.
 - **Release** - give up the claim so someone else can take it.
 - **Redirect** - only after the lead confirms pickup (state PICKED_UP). If plans change en route,
   click Redirect, pick a different open need from the dropdown, and confirm. The whole bundle moves to

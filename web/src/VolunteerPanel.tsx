@@ -79,9 +79,13 @@ export default function VolunteerPanel({ user, onChange }: { user: UserInfo; onC
   const selBundle = board.find((b) => b.bundleId === bundleId);
   const selRun = runs.find((r) => r.runId === runId);
   const ready = !!bundleId && !!needId;
-  const canDeliver = selRun && ['CLAIMED', 'PICKED_UP', 'REDIRECTED'].includes(selRun.state ?? '');
+  // Delivery is only valid AFTER the lead confirms pickup: backend allows PICKED_UP or REDIRECTED
+  // only (DeliveryService). A CLAIMED run cannot be delivered yet - the button stays disabled with a
+  // hint so the volunteer isn't sent into a 409 NOT_DELIVERABLE.
+  const canDeliver = selRun && ['PICKED_UP', 'REDIRECTED'].includes(selRun.state ?? '');
   const canRelease = selRun && ['CLAIMED', 'PICKED_UP'].includes(selRun.state ?? '');
   const canRedirect = selRun?.state === 'PICKED_UP';   // backend allows redirect only after pickup
+  const awaitingPickup = selRun?.state === 'CLAIMED';  // claimed but lead hasn't confirmed pickup yet
   const redirectTargets = needs.filter((n) => n.needId !== selRun?.needId);
 
   return (
@@ -143,7 +147,7 @@ export default function VolunteerPanel({ user, onChange }: { user: UserInfo; onC
         </Card>
       </div>
 
-      <Card title="My runs" sub="Your claims, newest first. Click one, then deliver, release, or (after pickup) redirect it.">
+      <Card title="My runs" sub="Your claims, newest first. Click one, then release it - or, once the lead confirms pickup, deliver or redirect it.">
         <button className="ghost sm" onClick={refresh}>Refresh</button>
         <table style={{ marginTop: 12 }}>
           <thead><tr><th></th><th>State</th><th>Item / need</th><th>Qty</th><th>Lease until</th></tr></thead>
@@ -171,6 +175,12 @@ export default function VolunteerPanel({ user, onChange }: { user: UserInfo; onC
             {redirectOpen ? 'Cancel redirect' : 'Redirect'}
           </button>
         </div>
+        {awaitingPickup && (
+          <div className="hint" style={{ marginTop: 8 }}>
+            Waiting for the <b>lead to confirm pickup</b>. You can <b>Mark delivered</b> only after the run
+            reaches <b>PICKED_UP</b> (or REDIRECTED). Until then you can only <b>Release</b> it.
+          </div>
+        )}
         {redirectOpen && canRedirect && (
           <form onSubmit={redirect} style={{ marginTop: 10 }}>
             <div className="hint">Carry this picked-up bundle to a different open need instead. The whole
